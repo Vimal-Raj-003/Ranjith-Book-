@@ -46,9 +46,11 @@ import {
   applyReelModelToScenes,
   chooseAutoReelModel,
   isReelModelId,
+  normalizeReelModel,
   type ReelModelId,
 } from "./video/reel-models";
 import { buildProMotionComposition } from "./video/pro-motion-engine";
+import type { RealBookPageAsset } from "./video/kinetic-100-engine";
 import { AUDIO_OFFSET, OUTRO_TAIL, cardViewportHeight } from "./video/composition/build";
 import { generateThumbnails, thumbsDir, serializeThumbnails, type ThumbFocus } from "./thumbnails";
 import { bookThemeById, isBookThemeId } from "./video/composition/themes";
@@ -1149,22 +1151,44 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
     if (scenePlan.notes.length) await appendNotes(episodeId, scenePlan.notes);
     await appendNotes(episodeId, [describePlan(scenePlan)]);
 
-    // --- 10-Model Pro Motion Visual System ($0 local, 1080×1920) ------------
+    // --- 5-Model Approved Kinetic Engine + 3 Archival/Stage/Spectrum Cards ($0 local, 1080×1920) ---
     await startStep(EPISODE_STEPS[7]); // Generating cinematic visuals
     throwIfCancelled();
     const configuredReelModel = await getSetting("reelModel");
-    const activeReelModel: ReelModelId = isReelModelId(episode.reelStyle)
-      ? episode.reelStyle
+    const activeReelModel: ReelModelId = episode.reelStyle
+      ? normalizeReelModel(episode.reelStyle, `${episode.book.title} ${pkg.title} ${pkg.hook}`)
       : isReelModelId(configuredReelModel)
         ? configuredReelModel
         : chooseAutoReelModel(`${episode.book.title} ${pkg.title} ${pkg.hook}`);
     const styledScenes = applyReelModelToScenes(activeReelModel, scenePlan.scenes, pkg);
-    await appendNotes(episodeId, [`10-Model Pro Motion Engine: selected model "${activeReelModel}".`]);
+    await appendNotes(
+      episodeId,
+      [`Approved 5-Model Kinetic Engine: selected model "${activeReelModel}".`],
+    );
 
-    const proPreview = buildProMotionComposition({
+    const kineticPageAssets = new Map<number, RealBookPageAsset>();
+    const kineticPageWords = new Map<number, string[]>();
+    for (const cp of compPages) {
+      const rawPage = pages.find((p) => p.pageIndex === cp.pageIndex);
+      const rawAlign: AlignedWord[] = rawPage?.alignment ? (JSON.parse(rawPage.alignment) as AlignedWord[]) : [];
+      const hiFile = hiByPageIndex.get(cp.pageIndex);
+      kineticPageWords.set(cp.pageIndex, rawAlign.map((a) => a.word));
+      kineticPageAssets.set(cp.pageIndex, {
+        pageIndex: cp.pageIndex,
+        pageLabel: rawPage?.pageLabel ?? null,
+        assetRelPath: hiFile ? `assets/${path.basename(hiFile)}` : cp.src,
+        width: cp.width,
+        height: cp.height,
+        words: rawAlign
+          .filter((a) => Boolean(a.box))
+          .map((a) => ({ word: a.word, box: a.box! })),
+      });
+    }
+
+    const proMotionPreview = buildProMotionComposition({
       model: activeReelModel,
       pkg,
-      beats: timedBeats,
+      beats: voice.beats,
       words: timing.words,
       totalDuration: voice.totalDuration,
       audioOffsetSec: AUDIO_OFFSET,
@@ -1172,7 +1196,9 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       bookTitle: episode.book.title,
       author: episode.book.authorVerified ? episode.book.author : null,
       bookLink: episode.book.bookLink,
-      pageWords,
+      pageWords: kineticPageWords,
+      pageAssets: kineticPageAssets,
+      episodeSeed: `${episodeId}::${activeReelModel}`,
       music: true,
       sfx: true,
     });
@@ -1182,40 +1208,35 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
     const speechSpans = timing.words.map((w) => ({ start: w.start, end: w.end }));
     const hasSfx = await (async () => {
       const lib = await loadProjectSfxLibrary();
-      if (lib.length > 0 && proPreview.sfxMoments.length > 0) {
-        const byName = new Map(lib.map((s) => [s.fileName, s]));
-        let lastFileName = "";
-        const plan = proPreview.sfxMoments.map((m, idx) => {
-          const rolePool = lib.filter((s) => s.roles.includes(m.role) && s.fileName !== lastFileName);
-          const exact = byName.get(m.preferredFile);
-          const chosen =
-            exact && exact.fileName !== lastFileName
-              ? exact
-              : rolePool.length > 0
-                ? rolePool[idx % rolePool.length]
-                : lib[idx % lib.length];
-          lastFileName = chosen.fileName;
-          return {
-            timeSec: m.timeSec,
-            kind: m.kind,
-            role: m.role,
-            modelId: activeReelModel,
-            fileName: chosen.fileName,
-            gainScale: m.gainScale ?? 1.95,
-            transientWeight: m.transientWeight ?? 0.95,
-            sceneIndex: m.sceneIndex,
-          };
-        });
+      if (lib.length > 0 && proMotionPreview.sfxMoments.length > 0) {
+        const sfxPlan: Array<SelectiveLibrarySfxPlanItem & { transientWeight?: number }> =
+          proMotionPreview.sfxMoments.map((m) => {
+            const match =
+              lib.find((s) => s.fileName === m.preferredFile) ??
+              lib.find((s) => s.roles.includes(m.role)) ??
+              lib[0];
+            return {
+              timeSec: m.timeSec,
+              kind: m.kind,
+              role: m.role,
+              fileName: match.fileName,
+              gainScale: m.gainScale ?? 1.0,
+              sceneIndex: m.sceneIndex,
+              modelId: activeReelModel,
+              reason: `approved-kinetic:${activeReelModel}:${m.kind}`,
+              transientWeight: m.transientWeight ?? 0,
+            };
+          });
         const buf = renderProMotionSfxBuffer({
-          durationSec: compositionDuration,
-          plan,
+          durationSec: proMotionPreview.durationSec,
+          plan: sfxPlan,
           library: lib,
           speechSpans,
           audioOffsetSec: AUDIO_OFFSET,
         });
         await fs.writeFile(sfxPath, toWav(buf));
         await appendNotes(episodeId, [
-          `SFX studio choreography (${activeReelModel}): synced ${plan.length} per-motion cues across ${new Set(plan.map((p) => p.fileName)).size} studio foley assets.`,
+          `SFX studio choreography (${activeReelModel}): synced ${sfxPlan.length} cues across [${(proMotionPreview.widgetSequence ?? []).join(", ")}].`,
         ]);
         return true;
       }
@@ -1239,7 +1260,7 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
     const { html } = buildProMotionComposition({
       model: activeReelModel,
       pkg,
-      beats: timedBeats,
+      beats: voice.beats,
       words: timing.words,
       totalDuration: voice.totalDuration,
       audioOffsetSec: AUDIO_OFFSET,
@@ -1247,7 +1268,9 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       bookTitle: episode.book.title,
       author: episode.book.authorVerified ? episode.book.author : null,
       bookLink: episode.book.bookLink,
-      pageWords,
+      pageWords: kineticPageWords,
+      pageAssets: kineticPageAssets,
+      episodeSeed: `${episodeId}::${activeReelModel}`,
       music: hasMusic,
       sfx: hasSfx,
     });
@@ -1262,8 +1285,12 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
         timingSource: timing.source,
         scenePlan: JSON.stringify(styledScenes),
         reelStyle: activeReelModel,
-        visualEngine: "pro-motion-10",
-        visualManifest: JSON.stringify({ engine: "pro-motion-10", model: activeReelModel, beats: pkg.beats.length }),
+        visualEngine: "approved-5-kinetic",
+        visualManifest: JSON.stringify({
+          engine: "approved-5-kinetic",
+          model: activeReelModel,
+          widgets: proMotionPreview.widgetSequence ?? [],
+        }),
         durationSec: voice.totalDuration,
         audioPath: voice.audioPath,
         ...voiceFields({ voiceId: voice.voiceId, voiceProvider: voice.provider }),
@@ -1300,6 +1327,9 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
     });
 
     try {
+      const focusCompPage = focus ? compPages[(focus as ThumbFocus).pageIndex] : compPages[0];
+      const focusRawPage = focusCompPage ? pages.find((p) => p.pageIndex === focusCompPage.pageIndex) : pages[0];
+      const thumbPageLabel = focusRawPage?.pageLabel ?? (focusRawPage ? String(focusRawPage.pageIndex + 1) : null);
       const specs = await generateThumbnails({
         episodeId,
         pkg,
@@ -1308,11 +1338,10 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
         // project directory can resolve.
         pages: compPages.map((p) => ({ src: p.from, width: p.width, height: p.height })),
         focus,
-        // The poster has to look like the video it is selling. Without this
-        // the thumbnails were painted from a hardcoded copy of Marginalia's
-        // palette, so a Spotlight episode -- near-black, hot orange -- was
-        // advertised in cream and yellow.
         theme: theme.id,
+        reelModel: activeReelModel,
+        bookTitle: episode.book.title,
+        pageLabel: thumbPageLabel,
         outDir: thumbsDir(episodeId),
       });
       if (specs.length) {

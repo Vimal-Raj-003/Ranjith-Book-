@@ -15,6 +15,7 @@ import { VOICES } from "../strings";
 import { isBookThemeId } from "../video/composition/themes";
 import { themeForTextSync } from "../video/composition/themes/choose";
 import {
+  ALL_REEL_MODEL_IDS,
   chooseAutoReelModel,
   isReelModelId,
   isReelModelSetting,
@@ -227,7 +228,7 @@ export async function createIdeaEpisodes(
       ? requestedModel
       : chooseAutoReelModel(textForChoice, usedModels, createdIdx);
 
-    if (usedModels.length >= 10) usedModels.length = 0;
+    if (usedModels.length >= ALL_REEL_MODEL_IDS.length) usedModels.length = 0;
     if (!usedModels.includes(chosenModel)) usedModels.push(chosenModel);
 
     // Resolve per-episode voice (`perIdeaVoices` -> `voiceMode` -> null = Inspector setting)

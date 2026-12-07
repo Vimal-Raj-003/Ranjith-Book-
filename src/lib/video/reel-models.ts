@@ -1,9 +1,12 @@
 /**
- * 10-Model Pro Motion Video Director & Zero-Repeat Selector (`reel-models.ts`).
+ * 5-Model Approved Kinetic Video Director & Zero-Repeat Selector (`reel-models.ts`).
  *
- * Defines BookReel's 10 core Pro Motion models (the 4 Clean White Kinetic models +
- * the 6 Pro Reference Motion models), automatic non-repeating rotation across
- * episodes (`chooseAutoReelModel`), and fallback scene-rig assignment (`applyReelModelToScenes`).
+ * Exclusively implements the 5 user-approved video models:
+ *   1. `kinetic-emerald`  (`ref-white-kinetic-fast-decisions.mp4` — White + Neon Emerald `#18D422`)
+ *   2. `kinetic-cobalt`   (`kinetic-1-doing-less-work.mp4`        — White + Electric Cobalt `#146EF5`)
+ *   3. `kinetic-coral`    (`kinetic-2-pay-and-perks.mp4`          — White + Editorial Coral `#F04424`)
+ *   4. `kinetic-violet`   (`kinetic-3-divided-attention.mp4`      — White + Royal Violet `#6D28D9`)
+ *   5. `kinetic-obsidian` (`sample_02_inner_voice_obsidian.mp4`   — Obsidian Dark Grid + Cyan `#22D3EE` & Violet `#A855F7`)
  */
 import type { ContentPackage } from "../content/schema";
 import type { BookThemeId } from "./composition/themes";
@@ -17,14 +20,11 @@ export const ALL_REEL_MODEL_IDS = [
   "kinetic-cobalt",
   "kinetic-coral",
   "kinetic-violet",
-  "paper-collage",
-  "daylight-orbital",
-  "aurora-portal",
-  "dynamic-island",
-  "crimson-cutout",
-  "violet-roi",
+  "kinetic-obsidian",
 ] as const;
 
+export const FIVE_APPROVED_REEL_MODEL_IDS = ALL_REEL_MODEL_IDS;
+/** Kept as an alias so any legacy import continues compiling cleanly. */
 export const TEN_CORE_REEL_MODEL_IDS = ALL_REEL_MODEL_IDS;
 
 export type ReelModelId = (typeof ALL_REEL_MODEL_IDS)[number];
@@ -38,37 +38,45 @@ export function isReelModelSetting(v: unknown): v is ReelModelSetting {
   return v === REEL_MODEL_AUTO || isReelModelId(v);
 }
 
+/**
+ * Maps any legacy saved episode `reelStyle` value cleanly into one of the 5 approved models.
+ */
+export function normalizeReelModel(raw: unknown, fallbackText = "BookReel"): ReelModelId {
+  if (isReelModelId(raw)) return raw;
+  if (raw === "aurora-portal" || raw === "dynamic-island" || raw === "violet-roi") {
+    return "kinetic-obsidian";
+  }
+  if (raw === "paper-collage") return "kinetic-violet";
+  if (raw === "daylight-orbital") return "kinetic-cobalt";
+  if (raw === "crimson-cutout") return "kinetic-coral";
+  return chooseAutoReelModel(fallbackText);
+}
+
 export function preferredThemeForReelModel(model: ReelModelId): BookThemeId {
   switch (model) {
     case "kinetic-emerald":
     case "kinetic-cobalt":
-    case "daylight-orbital":
       return "quiet";
     case "kinetic-coral":
-    case "crimson-cutout":
       return "editorial";
     case "kinetic-violet":
-    case "paper-collage":
       return "marginalia";
-    case "aurora-portal":
-    case "violet-roi":
-      return "neon";
-    case "dynamic-island":
+    case "kinetic-obsidian":
       return "terminal";
   }
 }
 
 const MODEL_KEYWORDS: Readonly<Record<ReelModelId, RegExp>> = {
-  "kinetic-emerald": /\b(?:fast|speed|second|choose|decision|clarity|attention|audience|habit|time)\b/i,
-  "kinetic-cobalt": /\b(?:task|list|work|productiv|calendar|meeting|cut|remove|less|system|busy)\b/i,
-  "kinetic-coral": /\b(?:money|pay|cost|perk|motivat|employee|manage|benefit|raise|leader|reward)\b/i,
-  "kinetic-violet": /\b(?:study|focus|mind|brain|memory|distract|learn|think|concentrat|deep)\b/i,
-  "paper-collage": /\b(?:history|stoic|philosophy|diary|ancient|pain|wisdom|classic|author|book|century)\b/i,
-  "daylight-orbital": /\b(?:remember|story|feel|rhythm|step|guide|method|process|ordinary|routine)\b/i,
-  "aurora-portal": /\b(?:percent|data|growth|profit|boost|struggle|disconnect|company|team|metric)\b/i,
-  "dynamic-island": /\b(?:rule|pillar|skill|layer|stack|ingredient|part|anatomy|tool|modern)\b/i,
-  "crimson-cutout": /\b(?:crisis|strong|comeback|prime|power|fight|fear|trap|pressure|win|courage)\b/i,
-  "violet-roi": /\b(?:return|value|result|outcome|invest|effort|gain|leverage|lead|compound)\b/i,
+  "kinetic-emerald":
+    /\b(?:fast|speed|second|choose|decision|clarity|habit|time|action|instinct|reach|preference)\b/i,
+  "kinetic-cobalt":
+    /\b(?:task|list|work|productiv|calendar|meeting|cut|remove|less|system|busy|glitch|data|number|digit)\b/i,
+  "kinetic-coral":
+    /\b(?:money|pay|cost|perk|motivat|employee|manage|benefit|raise|leader|reward|color| trap|priority)\b/i,
+  "kinetic-violet":
+    /\b(?:study|focus|attention|memory|distract|learn|concentrat|deep|read|exam|review)\b/i,
+  "kinetic-obsidian":
+    /\b(?:voice|sound|inner|mind|brain|hear|auditory|imagery|mental|neural|signal|echo|silent)\b/i,
 };
 
 function hashSeed(text: string): number {
@@ -146,9 +154,9 @@ export function buildDynamicProMeta(kind: ProModelKind, scene: Scene, pkg: Conte
   if (kind === "barcelona-timeline") {
     return {
       rows: [
-        { pin: "PHASE 01", title: shortPhrase(vo, "Initial Spark", 4), sub: vo },
-        { pin: "PHASE 02", title: shortPhrase(key, "Turning Point", 4), sub: vo },
-        { pin: "PHASE 03", title: shortPhrase(pkg.cta, "Final Outcome", 4), sub: pkg.cta },
+        { pin: "STAGE 01", title: shortPhrase(vo, "Initial Spark", 4), sub: vo },
+        { pin: "STAGE 02", title: shortPhrase(key, "Turning Point", 4), sub: vo },
+        { pin: "LOCKED ✓", title: shortPhrase(pkg.cta, "Final Outcome", 4), sub: pkg.cta },
       ],
     };
   }
@@ -156,7 +164,7 @@ export function buildDynamicProMeta(kind: ProModelKind, scene: Scene, pkg: Conte
   return {
     kicker: concept.toUpperCase(),
     badge: key.toUpperCase(),
-    statBig: numMatch ? numMatch[1].slice(0, 6) : "94%",
+    statBig: numMatch ? numMatch[1].slice(0, 6) : "P. 1",
     leftTitle: lead,
     rightTitle: `${key} ✓`,
     calloutTag: "INSIGHT",

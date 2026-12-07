@@ -72,8 +72,6 @@ export async function scheduleInstagram(
   if (draft) throw new NeedsHuman("unconfirmed", draft);
   if (!(await waitPresent(session, selectors.fileInput, 30_000))) throw new NeedsHuman("ui", "Instagram did not offer a file picker.");
   await pacedWait(session.clock, 3_000, env, hasTestSeam, uploadTargetMs);
-  // Commit the uncertainty marker BEFORE bytes leave the machine.
-  await hooks.onCheckpoint?.("instagram-upload-unconfirmed");
   await page.locator(selectors.fileInput).first().setInputFiles(prepared.video.path, { timeout: 60_000 });
   await hooks.onStage?.("UPLOADING");
   await pacedWait(session.clock, 10_000, env, hasTestSeam, uploadTargetMs);
@@ -123,6 +121,9 @@ export async function scheduleInstagram(
   const late = instagramScheduleTimeProblem(at, new Date(), zone);
   if (late) throw new NeedsHuman("ui", late);
   log("Instagram 6. Pressing Schedule once, then reading the calendar's UTC receipt");
+  // Record the uncertainty marker right before pressing Schedule (selecting a file in
+  // Instagram's client-side modal creates no server schedule until Schedule is clicked).
+  await hooks.onCheckpoint?.("instagram-upload-unconfirmed");
   onCommit();
   await pressSchedule(page, log);
   const confirmed = await verifyInstagramCalendar(page, expected, { userId: calendar.userId });

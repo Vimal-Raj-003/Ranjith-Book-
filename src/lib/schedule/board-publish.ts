@@ -66,6 +66,7 @@ export async function retryBoardPlan(userId:string,id:string,options:RunSchedule
   const slots=await prisma.scheduleSlot.findMany({where:{scheduleId:id,controlState:"active",publishJobId:{not:null}},orderBy:[{position:"asc"},{platform:"asc"}]});
   const issues:{key:string;severity:"error";message:string}[]=[];let started=0,scheduled=0,failed=0,awaitingReview=0,skipped=0;
   const queuedByPlatform=new Map<Platform,number[]>();
+  const ackByPlatform=new Set<Platform>();
   for(const slot of slots){
     const platform=slot.platform as Platform;
     const job=await prisma.publishJob.findUnique({where:{id:slot.publishJobId!}});
@@ -94,10 +95,19 @@ export async function retryBoardPlan(userId:string,id:string,options:RunSchedule
       skipped++;continue;
     }
     if(!["FAILED","REQUIRES_CONNECTION","CANCELLED","AWAITING_HUMAN"].includes(job.status)){skipped++;continue;}
-    try{await jobAction(userId,job.id,"retry",{},options);started++;if(options.makePublisher){const after=await prisma.publishJob.findUnique({where:{id:job.id}});if(after?.status==="SCHEDULED")scheduled++;else if(after?.status==="AWAITING_HUMAN")awaitingReview++;else if(after?.status==="FAILED")failed++;}}catch(e){failed++;issues.push({key:"schedule",severity:"error",message:e instanceof Error?e.message:"Retry failed."});}
+    if(!options.makePublisher){
+      await prisma.scheduleSlot.update({where:{id:slot.id},data:{status:"pending",note:null}});
+      const list=queuedByPlatform.get(platform)??[];
+      if(!list.includes(slot.position))list.push(slot.position);
+      queuedByPlatform.set(platform,list);
+      ackByPlatform.add(platform);
+      started++;
+      continue;
+    }
+    try{await jobAction(userId,job.id,"retry",{},options);started++;const after=await prisma.publishJob.findUnique({where:{id:job.id}});if(after?.status==="SCHEDULED")scheduled++;else if(after?.status==="AWAITING_HUMAN")awaitingReview++;else if(after?.status==="FAILED")failed++;}catch(e){failed++;issues.push({key:"schedule",severity:"error",message:e instanceof Error?e.message:"Retry failed."});}
   }
   for(const [platform,positions] of queuedByPlatform){
-    const work=runSchedule(plan.id,{...options,platform,onlyPositions:positions});
+    const work=runSchedule(plan.id,{...options,platform,onlyPositions:positions,...(ackByPlatform.has(platform)?{acknowledgeRetry:true}:{})});
     if(options.makePublisher){
       await work;
       for(const pos of positions){

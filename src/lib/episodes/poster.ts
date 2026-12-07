@@ -43,7 +43,10 @@ export async function editPoster(
   // The same visibility the library lists by (`visibleTo`), so selection and
   // retitling work on exactly the episodes whose cards are on screen. `userId`
   // alone matched nothing for an episode with no owner.
-  const episode = await prisma.episode.findFirst({ where: { id: episodeId, ...visibleTo(userId) } });
+  const episode = await prisma.episode.findFirst({
+    where: { id: episodeId, ...visibleTo(userId) },
+    include: { book: { select: { title: true } } },
+  });
   if (!episode) return refuse(404, "not_found", "Not found");
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -72,7 +75,7 @@ export async function editPoster(
     // a poster with no photograph on it.
     const pages = await prisma.page.findMany({
       where: { uploadId: episode.uploadId },
-      select: { pageIndex: true, filePath: true, derivedPath: true, width: true, height: true },
+      select: { pageIndex: true, filePath: true, derivedPath: true, width: true, height: true, pageLabel: true },
       orderBy: { pageIndex: "asc" },
     });
     const source = await loadPosterSource(episode, pages);
@@ -88,6 +91,9 @@ export async function editPoster(
         pages: source.pages,
         focus: source.focus,
         theme: source.theme,
+        ...(source.reelModel ? { reelModel: source.reelModel } : {}),
+        ...(source.bookTitle ? { bookTitle: source.bookTitle } : {}),
+        ...(source.pageLabel ? { pageLabel: source.pageLabel } : {}),
         headline: override,
         outDir: thumbsDir(episodeId),
       });

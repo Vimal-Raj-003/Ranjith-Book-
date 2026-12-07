@@ -1,8 +1,8 @@
 /**
- * Renders the 5 V3 Reference Showcase Videos (`v3_sample_01..05.mp4`) combining
- * Option 1 (Dark Pro Glass + Soft Spotlight), Option 2 (Scene-by-Scene 7-in-1 Mix),
- * and Option 3 (Clean V1 Studio + Subtle Soft Aura & Frosted Glass) on the exact
- * same 5 topics!
+ * Renders the remaining 4 V4 Master Showcase Videos (`v4_master_02..05.mp4`) using the
+ * exact automatic V4 Master 12-Layout Multi-Reference Engine wired into `src/lib/pipeline.ts`
+ * (with real scanned book page assets + OCR word highlights + 4 distinct studio worlds),
+ * alongside the already-approved `v4_master_01_mental_math.mp4`!
  */
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -16,6 +16,7 @@ import {
   buildKinetic100Composition,
   renderKinetic100SfxBuffer,
   type KineticPaletteId,
+  type RealBookPageAsset,
 } from "../src/lib/video/kinetic-100-engine";
 import type { ContentPackage } from "../src/lib/content/schema";
 import type { TimedWord } from "../src/lib/media/word-timing";
@@ -27,33 +28,27 @@ const SAMPLES: ReadonlyArray<{
   mood: "spotlight" | "blueprint" | "editorial" | "vista" | "terminal";
 }> = [
   {
-    slug: "v3_sample_01_mental_math_dark_pro_glass",
-    episodeId: "cmww1lp0o00xwn6lg0f1pzr53",
-    palette: "dark-pro-glass", // Option 1
-    mood: "spotlight",
-  },
-  {
-    slug: "v3_sample_02_inner_voice_scene_mix",
+    slug: "v4_master_02_inner_voice_emerald_glass",
     episodeId: "cmww1lp5m00xyn6lgqtzr7rhc",
-    palette: "scene-mix-master", // Option 2
+    palette: "emerald-amber-pro",
     mood: "blueprint",
   },
   {
-    slug: "v3_sample_03_bright_colors_clean_studio",
+    slug: "v4_master_03_bright_colors_vox_editorial",
     episodeId: "cmww1lr4l00yon6lgczsyxzjd",
-    palette: "clean-v1-studio", // Option 3
+    palette: "vox-editorial-paper",
     mood: "editorial",
   },
   {
-    slug: "v3_sample_04_multitasking_emerald_amber_glass",
+    slug: "v4_master_04_multitasking_amber_spotlight",
     episodeId: "cmww1lqtp00ykn6lg3x9bupd7",
-    palette: "emerald-amber-pro", // Option 1 + Option 2
+    palette: "cinema-amber-spotlight",
     mood: "vista",
   },
   {
-    slug: "v3_sample_05_brain_glitch_editorial_studio_mix",
+    slug: "v4_master_05_brain_glitch_clean_studio",
     episodeId: "cmww1lr9b00yqn6lgk3h22h7f",
-    palette: "editorial-studio-mix", // Option 3 + Option 2 + Option 1
+    palette: "clean-v1-studio",
     mood: "terminal",
   },
 ];
@@ -61,12 +56,19 @@ const SAMPLES: ReadonlyArray<{
 async function main() {
   const sfxLib = await loadProjectSfxLibrary();
   const globalUsedFrames = new Set<number>();
-  const artifactDir = process.env.ARTIFACT_DIR ?? null;
+  const artifactDir =
+    process.env.ARTIFACT_DIR ??
+    "C:/Users/jillj/.gemini/antigravity/brain/de76dd13-7b7c-4b0a-8415-0abafe08670a";
   const outRenderDir = path.join(process.cwd(), ".bookreel", "renders", "kinetic-100-samples");
   await fs.mkdir(outRenderDir, { recursive: true });
 
-  for (let i = 0; i < SAMPLES.length; i++) {
-    const spec = SAMPLES[i];
+  const filterArg = process.argv[2]?.trim() ?? "";
+  const activeSamples = filterArg
+    ? SAMPLES.filter((s) => s.slug.includes(filterArg) || s.episodeId === filterArg)
+    : SAMPLES;
+
+  for (let i = 0; i < activeSamples.length; i++) {
+    const spec = activeSamples[i];
     const ep = await prisma.episode.findUniqueOrThrow({
       where: { id: spec.episodeId },
       include: { book: true },
@@ -85,6 +87,35 @@ async function main() {
           beats: parsedScript,
         }
       : parsedScript;
+
+    const pageIndices = [...new Set(pkg.beats.map((b) => b.sourcePage))];
+    const dbPages = await prisma.page.findMany({
+      where: { uploadId: ep.uploadId ?? undefined, pageIndex: { in: pageIndices } },
+    });
+
+    const pageAssets = new Map<number, RealBookPageAsset>();
+    const copyAssets: Array<{ from: string; to: string }> = [];
+    for (const p of dbPages) {
+      const srcImg = p.derivedPath ?? p.filePath;
+      const relName = `page-${p.pageIndex}.jpg`;
+      copyAssets.push({ from: srcImg, to: relName });
+      const rawAlign: Array<{
+        word?: string;
+        text?: string;
+        box: { x0: number; y0: number; x1: number; y1: number };
+      }> = p.alignment ? JSON.parse(p.alignment) : [];
+      pageAssets.set(p.pageIndex, {
+        pageIndex: p.pageIndex,
+        pageLabel: p.pageLabel,
+        assetRelPath: `assets/${relName}`,
+        width: p.width,
+        height: p.height,
+        words: rawAlign
+          .filter((a) => Boolean(a.box))
+          .map((a) => ({ word: String(a.word ?? a.text ?? ""), box: a.box })),
+      });
+    }
+
     const rawWt = JSON.parse(ep.wordTimings!);
     const rawList: Array<Record<string, unknown>> = Array.isArray(rawWt) ? rawWt : rawWt.words ?? [];
     const words: TimedWord[] = rawList
@@ -97,19 +128,19 @@ async function main() {
         source: (x.source ?? x.src ?? "audio") as TimedWord["source"],
       }))
       .filter((w) => w.word.length > 0);
-    const totalDuration = ep.durationSec!;
-    const audioOffsetSec = 0.45;
 
+    const audioOffsetSec = 0.45;
     const comp = buildKinetic100Composition({
       paletteId: spec.palette,
       pkg,
       words,
-      totalDuration,
+      totalDuration: ep.durationSec!,
       audioOffsetSec,
-      outroTailSec: 1.8,
+      outroTailSec: 1.6,
       bookTitle: ep.book.title,
       author: ep.book.authorVerified ? ep.book.author : null,
       bookLink: ep.book.bookLink,
+      pageAssets,
       music: true,
       sfx: true,
       globalUsedFrames,
@@ -121,18 +152,21 @@ async function main() {
     await fs.mkdir(workDir, { recursive: true });
 
     const musicPath = path.join(workDir, "music-src.wav");
-    const musicBuf = renderCinematicScore(comp.durationSec, MOODS[spec.mood]);
-    await fs.writeFile(musicPath, toWav(musicBuf));
+    await fs.writeFile(musicPath, toWav(renderCinematicScore(comp.durationSec, MOODS[spec.mood])));
 
-    const sfxBuf = renderKinetic100SfxBuffer({
-      durationSec: comp.durationSec,
-      events: comp.sfxEvents,
-      library: sfxLib,
-      speechSpans: words.map((w) => ({ start: w.start, end: w.end })),
-      audioOffsetSec,
-    });
     const sfxPath = path.join(workDir, "sfx-src.wav");
-    await fs.writeFile(sfxPath, toWav(sfxBuf));
+    await fs.writeFile(
+      sfxPath,
+      toWav(
+        renderKinetic100SfxBuffer({
+          durationSec: comp.durationSec,
+          events: comp.sfxEvents,
+          library: sfxLib,
+          speechSpans: words.map((w) => ({ start: w.start, end: w.end })),
+          audioOffsetSec,
+        }),
+      ),
+    );
 
     await writeProject({
       dir: workDir,
@@ -140,12 +174,12 @@ async function main() {
       audioSource: ep.audioPath!,
       musicSource: musicPath,
       sfxSource: sfxPath,
-      assets: [],
+      assets: copyAssets,
     });
 
     const outMp4 = path.join(outRenderDir, `${spec.slug}.mp4`);
     console.log(
-      `[${i + 1}/5] Rendering ${spec.slug} (${comp.shots.length} micro-shots, frames=[${comp.usedFrameIds.join(",")}], ${comp.sfxEvents.length} SFX cues)...`,
+      `[${i + 1}/4] Rendering ${spec.slug} (${comp.shots.length} shots, layouts=[${comp.shots.map((s) => s.layout).join(", ")}], ${comp.sfxEvents.length} SFX cues)...`,
     );
     await renderProject(workDir, outMp4, "high", "local", 8);
 
@@ -153,12 +187,10 @@ async function main() {
       const artifactMp4 = path.join(artifactDir, `${spec.slug}.mp4`);
       await fs.copyFile(outMp4, artifactMp4);
       console.log(`  -> DONE: ${outMp4} (copied to ${artifactMp4})`);
-    } else {
-      console.log(`  -> DONE: ${outMp4}`);
     }
   }
 
-  console.log(`\nALL 5 V3 SAMPLES RENDERED! Total unique frames used across 5 videos: ${globalUsedFrames.size}/112`);
+  console.log(`\nALL 4 REMAINING V4 MASTER VIDEOS RENDERED!`);
 }
 
 main()

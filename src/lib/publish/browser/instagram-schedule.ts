@@ -61,6 +61,26 @@ export interface ReelTarget {
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/** Parse a calendar header such as "November 2026" or "Dec 2026" into 1-based month + year. */
+export function parseCalendarMonthYear(raw: string | null | undefined): { month: number; year: number; label: string } | null {
+  if (!raw) return null;
+  const label = raw.replace(/\s+/g, " ").trim();
+  const m = label.match(/^([A-Za-z]+)\.?\s+(\d{4})$/);
+  if (!m) return null;
+  const word = m[1].toLowerCase();
+  const year = Number(m[2]);
+  if (!Number.isFinite(year) || year < 2000 || year > 2100) return null;
+  const longIdx = MONTHS_LONG.findIndex((n) => n.toLowerCase() === word);
+  if (longIdx >= 0) return { month: longIdx + 1, year, label };
+  const shortIdx = MONTHS.findIndex((n) => n.toLowerCase() === word);
+  if (shortIdx >= 0) return { month: shortIdx + 1, year, label };
+  return null;
+}
 
 /** What to type/pick for a go-live instant, worked out in the schedule's own zone. */
 export function reelScheduleTarget(instant: Date, zone: string): ReelTarget {
@@ -386,50 +406,264 @@ export async function setReelDate(page: Page, target: ReelTarget, log: PublishLo
     }
   }
 
-  // Otherwise open the control and choose the day in the month grid.
+  // Otherwise open the control, navigate `<` / `>` until the displayed `<Month> <Year>`
+  // matches the target month & year, and choose the day in that month's calendar grid.
   await control.click({ timeout: 8_000 });
   await pause(600, 1000);
   await igShot(page, "03-date-picker");
-  const chose = await page
-    .evaluate(
-      ({ attr, day, month, year }) => {
-        for (const old of document.querySelectorAll(`[${attr}="day"]`)) old.removeAttribute(attr);
-        // A notification badge can contain the same number as a day. Locate
-        // the displayed month first, then search only its calendar grid.
-        const headings = [...document.querySelectorAll('div,span,button,h2,h3')].filter(el =>
-          (el as HTMLElement).getClientRects().length &&
-          (el.textContent ?? '').replace(/\s+/g, ' ').trim() === `${month} ${year}`);
-        let calendar: Element | null = null;
-        for (const heading of headings) {
-          let root = heading.parentElement;
-          for (let depth = 0; root && depth < 6; depth++, root = root.parentElement) {
-            const text = (root as HTMLElement).innerText ?? '';
-            const days = [...root.querySelectorAll('button,td,div,span,[role="gridcell"],[role="option"]')]
-              .filter(el => (el as HTMLElement).getClientRects().length && /^(?:[1-9]|[12]\d|3[01])$/.test((el.textContent ?? '').trim()));
-            if (['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].every(label => text.includes(label)) &&
-                new Set(days.map(el => el.textContent?.trim())).size >= 7) { calendar = root; break; }
+
+  const targetMonthLong = MONTHS_LONG[target.month - 1];
+  const targetYm = target.year * 12 + target.month;
+
+  type CalendarStepState =
+    | { found: false }
+    | { found: true; matchedMonth: true; shownLabel: string; shownYm: number; hasDay: boolean }
+    | { found: true; matchedMonth: false; shownLabel: string; shownYm: number; dir: "next" | "prev"; hasNav: boolean };
+
+  const inspectCalendar = (): Promise<CalendarStepState> =>
+    page
+      .evaluate(
+        ({ attr, day, targetMonth, targetYear, monthsLong, monthsShort }): CalendarStepState => {
+          for (const old of document.querySelectorAll(`[${attr}="day"],[${attr}="month-nav"]`)) {
+            old.removeAttribute(attr);
           }
-          if (calendar) break;
-        }
-        if (!calendar) return false;
-        const cells = [...calendar.querySelectorAll('[role="option"],[role="gridcell"],button,td,div,span')]
-          .filter(el => (el as HTMLElement).getClientRects().length && (el.textContent ?? '').trim() === String(day) &&
-            !el.closest('[aria-disabled="true"],[disabled]'));
-        const leaves = cells.filter(el => !cells.some(other => other !== el && el.contains(other)));
-        const targets = [...new Set(leaves.map(el => el.closest('button,[role="button"],[role="option"],[role="gridcell"],td') ?? el))]
-          .filter(el => calendar!.contains(el));
-        const wanted = targets.length === 1 ? targets[0] : null;
-        if (wanted) wanted.setAttribute(attr, "day");
-        return !!wanted;
-      },
-      { attr: SEEN, day: target.day, month: new Date(Date.UTC(target.year,target.month-1,1)).toLocaleString('en-US',{month:'long',timeZone:'UTC'}), year: target.year },
-    )
-    .catch(() => false);
-  if (chose) {
-    await page.locator(`[${SEEN}="day"]`).first().scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => {});
-    await humanClick(page, `[${SEEN}="day"]`);
-    await pause(400, 800);
+
+          const headerRe = /^([A-Za-z]+)\.?\s+(\d{4})$/;
+          const monthsLongLower = monthsLong.map((n) => n.toLowerCase());
+          const monthsShortLower = monthsShort.map((n) => n.toLowerCase());
+
+          // Pick innermost leaf elements matching `<Month> <Year>` so a header row `<div>`
+          // wrapping `<button><svg/></button><span>November 2026</span><button><svg/></button>`
+          // never shadows the centered `<span>November 2026</span>`.
+          const rawHeadings = [...document.querySelectorAll("div,span,button,h1,h2,h3,h4,p,strong")].filter((el) => {
+            if ((el as HTMLElement).getClientRects().length === 0) return false;
+            const lbl = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+            const m = lbl.match(headerRe);
+            if (!m) return false;
+            const w = m[1].toLowerCase();
+            const yr = Number(m[2]);
+            return yr >= 2000 && yr <= 2100 && (monthsLongLower.includes(w) || monthsShortLower.includes(w));
+          });
+          const leafHeadings = rawHeadings.filter(
+            (el) => !rawHeadings.some((other) => other !== el && el.contains(other)),
+          );
+
+          let calendar: HTMLElement | null = null;
+          let heading: HTMLElement | null = null;
+          let parsed: { month: number; year: number; label: string } | null = null;
+
+          for (const h of leafHeadings) {
+            const lbl = (h.textContent ?? "").replace(/\s+/g, " ").trim();
+            const m = lbl.match(headerRe);
+            if (!m) continue;
+            const w = m[1].toLowerCase();
+            const yr = Number(m[2]);
+            const lIdx = monthsLongLower.indexOf(w);
+            const sIdx = monthsShortLower.indexOf(w);
+            const mo = lIdx >= 0 ? lIdx + 1 : sIdx >= 0 ? sIdx + 1 : 0;
+            if (!mo) continue;
+            let root = h.parentElement;
+            for (let depth = 0; root && depth < 8; depth++, root = root.parentElement) {
+              const text = (root as HTMLElement).innerText ?? root.textContent ?? "";
+              const days = [...root.querySelectorAll('button,td,div,span,[role="gridcell"],[role="option"]')].filter(
+                (el) =>
+                  (el as HTMLElement).getClientRects().length > 0 &&
+                  /^(?:[1-9]|[12]\d|3[01])$/.test((el.textContent ?? "").trim()),
+              );
+              if (
+                ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].every((wd) => text.includes(wd)) &&
+                new Set(days.map((el) => (el.textContent ?? "").trim())).size >= 7
+              ) {
+                calendar = root as HTMLElement;
+                heading = h as HTMLElement;
+                parsed = { month: mo, year: yr, label: lbl };
+                break;
+              }
+            }
+            if (calendar && heading && parsed) break;
+          }
+
+          if (!calendar || !heading || !parsed) return { found: false };
+
+          const shownYm = parsed.year * 12 + parsed.month;
+          const wantYm = targetYear * 12 + targetMonth;
+
+          if (shownYm !== wantYm) {
+            const dir: "next" | "prev" = wantYm > shownYm ? "next" : "prev";
+            const hRect = heading.getBoundingClientRect();
+            const hCy = (hRect.top + hRect.bottom) / 2;
+
+            const rawControls = [...calendar.querySelectorAll('button,[role="button"],svg,a,span,div')];
+            const seen = new Set<HTMLElement>();
+            const candidates: HTMLElement[] = [];
+
+            for (const el of rawControls) {
+              const promoted =
+                (el.closest('button,[role="button"]') as HTMLElement | null) ??
+                (el.tagName.toLowerCase() === "svg"
+                  ? ((el.parentElement as HTMLElement | null) ?? (el as unknown as HTMLElement))
+                  : (el as HTMLElement));
+              if (!promoted || seen.has(promoted)) continue;
+              seen.add(promoted);
+              if (!calendar.contains(promoted)) continue;
+              if (promoted === calendar || promoted.contains(heading) || heading.contains(promoted)) continue;
+              if (
+                promoted.matches('[disabled],[aria-disabled="true"]') ||
+                promoted.closest('[disabled],[aria-disabled="true"]')
+              ) {
+                continue;
+              }
+              const r = promoted.getBoundingClientRect();
+              if (r.width < 6 || r.height < 6 || r.width > 160 || r.height > 110) continue;
+              const cy = (r.top + r.bottom) / 2;
+              // Stay strictly on the month-header band above the weekday row
+              if (Math.abs(cy - hCy) > 44) continue;
+              const txt = (promoted.textContent ?? "").replace(/\s+/g, " ").trim();
+              if (/^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat|[1-9]|[12]\d|3[01])$/i.test(txt)) continue;
+              candidates.push(promoted);
+            }
+
+            const semanticRe =
+              dir === "next"
+                ? /\b(next|forward|following)\b|^(?:>|›|»|→|▶)$/i
+                : /\b(prev|previous|back|prior)\b|^(?:<|‹|«|←|◀)$/i;
+
+            let chosen =
+              candidates.find((c) => {
+                const combined = [
+                  c.getAttribute("aria-label") ?? "",
+                  c.getAttribute("title") ?? "",
+                  c.textContent ?? "",
+                  ...[...c.querySelectorAll("[aria-label],title")].map(
+                    (ch) => ch.getAttribute("aria-label") ?? ch.textContent ?? "",
+                  ),
+                ]
+                  .join(" ")
+                  .replace(/\s+/g, " ")
+                  .trim();
+                return semanticRe.test(combined);
+              }) ?? null;
+
+            if (!chosen) {
+              // Exact header geometry: `<` sits to the left of `<Month> <Year>`, `>` sits to the right.
+              const sideMatches = candidates.filter((c) => {
+                const r = c.getBoundingClientRect();
+                const cx = (r.left + r.right) / 2;
+                const onSide = dir === "next" ? cx > hRect.right : cx < hRect.left;
+                if (!onSide) return false;
+                return (
+                  c.matches('button,[role="button"]') ||
+                  Boolean(c.querySelector("svg")) ||
+                  getComputedStyle(c).cursor === "pointer"
+                );
+              });
+              sideMatches.sort((a, b) => {
+                const aBtn = a.matches('button,[role="button"]') ? 0 : 1;
+                const bBtn = b.matches('button,[role="button"]') ? 0 : 1;
+                if (aBtn !== bBtn) return aBtn - bBtn;
+                const ra = a.getBoundingClientRect();
+                const rb = b.getBoundingClientRect();
+                return Math.abs((ra.top + ra.bottom) / 2 - hCy) - Math.abs((rb.top + rb.bottom) / 2 - hCy);
+              });
+              chosen = sideMatches[0] ?? null;
+            }
+
+            if (chosen) {
+              chosen.setAttribute(attr, "month-nav");
+              return { found: true, matchedMonth: false, shownLabel: parsed.label, shownYm, dir, hasNav: true };
+            }
+            return { found: true, matchedMonth: false, shownLabel: parsed.label, shownYm, dir, hasNav: false };
+          }
+
+          // Displayed month & year match the target: mark the target day cell in this calendar.
+          const cells = [...calendar.querySelectorAll('[role="option"],[role="gridcell"],button,[role="button"],td,div,span')].filter(
+            (el) =>
+              (el as HTMLElement).getClientRects().length > 0 &&
+              (el.textContent ?? "").trim() === String(day) &&
+              !el.closest('[aria-disabled="true"],[disabled],[aria-hidden="true"]'),
+          );
+          const leaves = cells.filter((el) => !cells.some((other) => other !== el && el.contains(other)));
+          const targets = [
+            ...new Set(
+              leaves.map((el) => el.closest('button,[role="button"],[role="option"],[role="gridcell"],td') ?? el),
+            ),
+          ].filter((el) => calendar!.contains(el));
+
+          let wanted: Element | null = null;
+          if (targets.length === 1) {
+            wanted = targets[0];
+          } else if (targets.length > 1) {
+            const sorted = [...targets].sort(
+              (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top,
+            );
+            wanted = day <= 15 ? sorted[0] : sorted[sorted.length - 1];
+          }
+          if (wanted) wanted.setAttribute(attr, "day");
+          return { found: true, matchedMonth: true, shownLabel: parsed.label, shownYm, hasDay: Boolean(wanted) };
+        },
+        {
+          attr: SEEN,
+          day: target.day,
+          targetMonth: target.month,
+          targetYear: target.year,
+          monthsLong: MONTHS_LONG,
+          monthsShort: MONTHS,
+        },
+      )
+      .catch((): CalendarStepState => ({ found: false }));
+
+  const MAX_MONTH_STEPS = 24;
+  for (let step = 0; step <= MAX_MONTH_STEPS; step++) {
+    const state = await inspectCalendar();
+    if (!state.found) break;
+
+    if (state.matchedMonth) {
+      if (state.hasDay) {
+        await page.locator(`[${SEEN}="day"]`).first().scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => {});
+        await humanClick(page, `[${SEEN}="day"]`);
+        await pause(400, 800);
+      }
+      break;
+    }
+
+    if (!state.hasNav || step === MAX_MONTH_STEPS) {
+      log(`Schedule: calendar shows ${state.shownLabel}, cannot navigate ${state.dir} toward ${targetMonthLong} ${target.year}`);
+      break;
+    }
+
+    log(
+      `Schedule: calendar shows ${state.shownLabel}; clicking ${state.dir === "next" ? "next" : "previous"} month toward ${targetMonthLong} ${target.year}`,
+    );
+    const prevYm = state.shownYm;
+    await page.locator(`[${SEEN}="month-nav"]`).first().scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => {});
+    await humanClick(page, `[${SEEN}="month-nav"]`);
+
+    // Wait up to 2.5s for Instagram's calendar header to advance to the new month.
+    let moved = false;
+    for (let waitIdx = 0; waitIdx < 16; waitIdx++) {
+      await page.waitForTimeout(150);
+      const after = await inspectCalendar();
+      if (after.found && after.shownYm !== prevYm) {
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) {
+      // Fallback direct click if coordinate click hit a clipped popover edge.
+      await inspectCalendar();
+      await page.locator(`[${SEEN}="month-nav"]`).first().click({ timeout: 5_000 }).catch(() => {});
+      await pause(350, 650);
+      const retryCheck = await inspectCalendar();
+      if (!retryCheck.found || retryCheck.shownYm === prevYm) {
+        log(`Schedule: calendar month stayed on ${state.shownLabel} after clicking ${state.dir}`);
+        break;
+      }
+    } else {
+      await pause(200, 400);
+    }
+    await igShot(page, `03-date-month-step-${step + 1}`);
   }
+
   if (!dateMatches(await dateShown(page), target)) throw new Error(`Instagram did not select ${target.day} ${target.monthShort} ${target.year} in the displayed calendar. Nothing was scheduled.`);
   await igShot(page, "03-date-set");
 }

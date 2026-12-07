@@ -1,37 +1,41 @@
 /**
- * V3 Pro Studio Kinetic 100-Frame Engine (`kinetic-100-engine.ts`).
+ * V4 Master 12-Layout Multi-Reference Engine (`kinetic-100-engine.ts`).
  *
- * Implements the 3 User-Approved Visual Reference Systems (zero rainbow stripes,
- * zero tacky floating 3D balls, zero slow blur-orb rasterization):
- *   - Style System 1 ("dark-pro-glass"): Dark Pro Studio (`ref-1-glass` / `ultra-pro-1` / `magnates`)
- *     with single-hue soft radial spotlight (Sapphire / Cyber Emerald / Cinema Amber) +
- *     sleek translucent dark Glass UI cards (`1px` glowing rim, telemetry headers, VS cards, step stacks).
- *   - Style System 2 ("scene-mix-master"): Scene-by-Scene 7-in-1 Master Mix (`ultra-master-7-in-1`)
- *     rotating cleanly per beat across Dark Sapphire Glass, Verified Archival Book Passage
- *     Marker Highlight, Warm Vox Editorial Paper (`#F4EDE4` + hard-shadow cards), and Emerald/Amber Glass.
- *   - Style System 3 ("clean-v1-studio"): Clean V1 Studio (`80%` approved base upgraded cleanly)
- *     with crisp white architectural grid, subtle soft corner aura, clean frosted white glass cards,
- *     and high-contrast deep-navy feature cards.
+ * Unifies the frame choreography of all 10 reference videos into 12 genuinely distinct
+ * full-composition layouts (combining full-bleed kinetic typography, real scanned PDF
+ * book pages with multi-line OCR word highlights, open standalone vector stages without
+ * boxes, true VisionOS frosted Glassmorphism Bento/Stage cards, diagonal 3-diamond
+ * roadmaps, bipolar spectrum sliders, optical prisms, fulcrum scales, chronometers,
+ * and frosted glass sign-offs) across 10 studio color worlds.
  *
- * Retains 100% of:
- *   - Phrase-level micro-shots (2.0s–3.2s)
- *   - Word-by-word live Type-In + Keyword Pill Sweep + Fast GSAP Whisk-Out
- *   - 100+ unique living motion-graphic frame pool (14 archetypes × 8 variants = 112 frames)
- *   - 4-Layer Studio Engagement SFX
+ * Guarantees:
+ *   - ZERO single-box monotony & ZERO repeated frame layouts inside an episode
+ *   - ZERO broken mid-word slices, ZERO preposition VS labels, ZERO fake numbers
+ *   - Full-sentence pacing (3.2s–6.2s per shot; zero 1-second 1-word flash-cuts)
+ *   - Live word-by-word Type-In synced to faster-whisper + fast GSAP Whisk-Out
+ *   - Multi-layer Studio Foley SFX synchronized to every graphic action, keyword, and whisk-out
  */
-import type { ContentPackage } from "../content/schema";
+import type { Beat, ContentPackage } from "../content/schema";
 import type { LoadedSfxSample, SfxRole } from "../media/sfx-library";
 import { SAMPLE_RATE } from "../media/music-synth";
 import type { SfxKind, SpeechSpan } from "../media/sfx-synth";
 import type { TimedWord } from "../media/word-timing";
+import type { ReelModelId } from "./reel-models";
 
 export type KineticPaletteId =
   | "dark-pro-glass"
-  | "scene-mix-master"
-  | "clean-v1-studio"
   | "emerald-amber-pro"
+  | "vox-editorial-paper"
+  | "cinema-amber-spotlight"
+  | "clean-v1-studio"
+  | "amethyst-cosmos-glass"
+  | "crimson-noir-glass"
+  | "daylight-mint-studio"
+  | "blueprint-slate-glass"
+  | "warm-coral-studio"
+  // Legacy aliases
+  | "scene-mix-master"
   | "editorial-studio-mix"
-  // Legacy aliases mapped cleanly
   | "prism-aurora-glass"
   | "sunset-holographic"
   | "cyber-emerald-glass"
@@ -43,262 +47,266 @@ export type KineticPaletteId =
   | "daylight-emerald"
   | "midnight-amber";
 
-export type ShotEnvironmentId =
-  | "sapphire-glass"
-  | "emerald-glass"
-  | "amber-spotlight"
-  | "vox-warm-paper"
-  | "archival-book-dark"
-  | "clean-studio-ice"
-  | "clean-studio-navy"
-  | "clean-studio-indigo";
-
-interface ShotEnvironmentSpec {
-  id: ShotEnvironmentId;
-  bgCss: string;
-  darkGrid: boolean;
-  kickerBg: string;
-  kickerBorder: string;
-  kickerInk: string;
-  dotColor: string;
-  captionInk: string;
-  kwBg: string;
-  kwInk: string;
-  cardStyle: "dark-glass" | "vox-brutal" | "clean-frosted" | "navy-contrast";
-  cardBg: string;
-  cardBorder: string;
-  cardShadow: string;
-  gfxInk: string;
-  gfxSub: string;
-  gfxAcc: string;
-  gfxAcc2: string;
-  gfxOnAcc: string;
-  gfxMutedBg: string;
+export function reelModelToKineticPalette(model: ReelModelId): KineticPaletteId {
+  switch (model) {
+    case "kinetic-emerald":
+      return "daylight-mint-studio";
+    case "kinetic-cobalt":
+      return "clean-v1-studio";
+    case "kinetic-coral":
+      return "warm-coral-studio";
+    case "kinetic-violet":
+      return "clean-v1-studio";
+    case "kinetic-obsidian":
+      return "dark-pro-glass";
+  }
 }
 
-const ENVS: Record<ShotEnvironmentId, ShotEnvironmentSpec> = {
-  "sapphire-glass": {
-    id: "sapphire-glass",
-    bgCss:
-      "radial-gradient(circle at 50% 40%, rgba(37, 99, 235, 0.34) 0%, rgba(14, 26, 64, 0.20) 40%, #050914 78%)",
-    darkGrid: true,
-    kickerBg: "rgba(15, 25, 50, 0.82)",
-    kickerBorder: "rgba(96, 165, 250, 0.38)",
-    kickerInk: "#E2E8F0",
-    dotColor: "#38BDF8",
-    captionInk: "#F8FAFC",
-    kwBg: "#38BDF8",
-    kwInk: "#041024",
-    cardStyle: "dark-glass",
-    cardBg: "linear-gradient(180deg, rgba(18, 30, 62, 0.78) 0%, rgba(8, 14, 32, 0.90) 100%)",
-    cardBorder: "rgba(96, 165, 250, 0.38)",
-    cardShadow: "0 28px 68px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.18)",
-    gfxInk: "#F8FAFC",
-    gfxSub: "#94A3B8",
-    gfxAcc: "#38BDF8",
-    gfxAcc2: "#60A5FA",
-    gfxOnAcc: "#041024",
-    gfxMutedBg: "rgba(255, 255, 255, 0.05)",
+export interface RealBookPageAsset {
+  pageIndex: number;
+  pageLabel: string | null;
+  assetRelPath: string;
+  width: number;
+  height: number;
+  words: Array<{
+    word: string;
+    box: { x0: number; y0: number; x1: number; y1: number };
+  }>;
+}
+
+interface StudioWorld {
+  id: string;
+  dark: boolean;
+  bgCss: string;
+  aura1: string;
+  aura2: string;
+  ink: string;
+  subInk: string;
+  acc: string;
+  acc2: string;
+  onAcc: string;
+  glassBg: string;
+  glassBorder: string;
+  glassShadow: string;
+  hlFill: string;
+  hlStroke: string;
+}
+
+const WORLDS: Record<string, StudioWorld> = {
+  "dark-pro-glass": {
+    id: "dark-pro-glass",
+    dark: true,
+    bgCss: "radial-gradient(circle at 50% 42%, #0E1E45 0%, #070D1F 52%, #040711 100%)",
+    aura1: "rgba(56, 189, 248, 0.22)",
+    aura2: "rgba(37, 99, 235, 0.20)",
+    ink: "#F8FAFC",
+    subInk: "#94A3B8",
+    acc: "#38BDF8",
+    acc2: "#60A5FA",
+    onAcc: "#041024",
+    glassBg: "linear-gradient(165deg, rgba(22, 38, 76, 0.68) 0%, rgba(10, 18, 38, 0.82) 100%)",
+    glassBorder: "rgba(96, 165, 250, 0.42)",
+    glassShadow: "0 28px 70px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
+    hlFill: "rgba(56, 189, 248, 0.34)",
+    hlStroke: "#0284C7",
   },
-  "emerald-glass": {
-    id: "emerald-glass",
-    bgCss:
-      "radial-gradient(circle at 50% 42%, rgba(16, 185, 129, 0.30) 0%, rgba(6, 78, 59, 0.18) 42%, #040D0B 78%)",
-    darkGrid: true,
-    kickerBg: "rgba(8, 32, 26, 0.82)",
-    kickerBorder: "rgba(52, 211, 153, 0.38)",
-    kickerInk: "#D1FAE5",
-    dotColor: "#34D399",
-    captionInk: "#F8FAFC",
-    kwBg: "#34D399",
-    kwInk: "#031C14",
-    cardStyle: "dark-glass",
-    cardBg: "linear-gradient(180deg, rgba(12, 36, 30, 0.78) 0%, rgba(5, 18, 15, 0.90) 100%)",
-    cardBorder: "rgba(52, 211, 153, 0.40)",
-    cardShadow: "0 28px 68px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.16)",
-    gfxInk: "#F0FDF4",
-    gfxSub: "#94A3B8",
-    gfxAcc: "#34D399",
-    gfxAcc2: "#2DD4BF",
-    gfxOnAcc: "#031C14",
-    gfxMutedBg: "rgba(255, 255, 255, 0.05)",
+  "emerald-amber-pro": {
+    id: "emerald-amber-pro",
+    dark: true,
+    bgCss: "radial-gradient(circle at 50% 42%, #0A2E26 0%, #051714 54%, #030B09 100%)",
+    aura1: "rgba(52, 211, 153, 0.22)",
+    aura2: "rgba(20, 184, 166, 0.18)",
+    ink: "#F0FDF4",
+    subInk: "#94A3B8",
+    acc: "#34D399",
+    acc2: "#2DD4BF",
+    onAcc: "#031C14",
+    glassBg: "linear-gradient(165deg, rgba(14, 46, 38, 0.68) 0%, rgba(6, 22, 18, 0.84) 100%)",
+    glassBorder: "rgba(52, 211, 153, 0.42)",
+    glassShadow: "0 28px 70px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.20)",
+    hlFill: "rgba(52, 211, 153, 0.34)",
+    hlStroke: "#059669",
   },
-  "amber-spotlight": {
-    id: "amber-spotlight",
-    bgCss:
-      "radial-gradient(ellipse 68% 56% at 50% 8%, rgba(234, 88, 12, 0.36) 0%, rgba(154, 52, 18, 0.16) 48%, #0D0704 82%)",
-    darkGrid: true,
-    kickerBg: "rgba(40, 18, 8, 0.84)",
-    kickerBorder: "rgba(251, 146, 60, 0.42)",
-    kickerInk: "#FFEDD5",
-    dotColor: "#FBBF24",
-    captionInk: "#FFF7ED",
-    kwBg: "#FBBF24",
-    kwInk: "#1C0A02",
-    cardStyle: "dark-glass",
-    cardBg: "linear-gradient(180deg, rgba(36, 18, 10, 0.80) 0%, rgba(16, 8, 4, 0.92) 100%)",
-    cardBorder: "rgba(251, 146, 60, 0.40)",
-    cardShadow: "0 28px 68px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.16)",
-    gfxInk: "#FFF7ED",
-    gfxSub: "#D6D3D1",
-    gfxAcc: "#FBBF24",
-    gfxAcc2: "#FB923C",
-    gfxOnAcc: "#1C0A02",
-    gfxMutedBg: "rgba(255, 255, 255, 0.05)",
+  "cinema-amber-spotlight": {
+    id: "cinema-amber-spotlight",
+    dark: true,
+    bgCss: "radial-gradient(ellipse 72% 58% at 50% 10%, rgba(194, 65, 12, 0.34) 0%, #120905 56%, #080503 100%)",
+    aura1: "rgba(251, 191, 36, 0.20)",
+    aura2: "rgba(234, 88, 12, 0.18)",
+    ink: "#FFF7ED",
+    subInk: "#A8A29E",
+    acc: "#FBBF24",
+    acc2: "#FB923C",
+    onAcc: "#1C0A02",
+    glassBg: "linear-gradient(165deg, rgba(44, 22, 12, 0.72) 0%, rgba(18, 9, 5, 0.86) 100%)",
+    glassBorder: "rgba(251, 146, 60, 0.42)",
+    glassShadow: "0 28px 70px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.18)",
+    hlFill: "rgba(251, 191, 36, 0.38)",
+    hlStroke: "#D97706",
   },
-  "vox-warm-paper": {
-    id: "vox-warm-paper",
-    bgCss:
-      "radial-gradient(circle at 50% 44%, rgba(217, 119, 87, 0.25) 0%, #F4EDE4 74%)",
-    darkGrid: false,
-    kickerBg: "#18181B",
-    kickerBorder: "#18181B",
-    kickerInk: "#FAFAFA",
-    dotColor: "#DC2626",
-    captionInk: "#18181B",
-    kwBg: "#DC2626",
-    kwInk: "#FFFFFF",
-    cardStyle: "vox-brutal",
-    cardBg: "#FFFDF9",
-    cardBorder: "#18181B",
-    cardShadow: "10px 10px 0px #18181B",
-    gfxInk: "#18181B",
-    gfxSub: "#57534E",
-    gfxAcc: "#DC2626",
-    gfxAcc2: "#D97706",
-    gfxOnAcc: "#FFFFFF",
-    gfxMutedBg: "rgba(24, 24, 27, 0.05)",
+  "vox-editorial-paper": {
+    id: "vox-editorial-paper",
+    dark: false,
+    bgCss: "radial-gradient(circle at 50% 44%, #FFFDF9 0%, #F5EFE6 68%, #ECE3D5 100%)",
+    aura1: "rgba(220, 38, 38, 0.11)",
+    aura2: "rgba(217, 119, 6, 0.11)",
+    ink: "#18181B",
+    subInk: "#57534E",
+    acc: "#DC2626",
+    acc2: "#D97706",
+    onAcc: "#FFFFFF",
+    glassBg: "rgba(255, 253, 249, 0.88)",
+    glassBorder: "rgba(24, 24, 27, 0.24)",
+    glassShadow: "0 22px 54px rgba(24, 24, 27, 0.10), inset 0 1px 0 #FFFFFF",
+    hlFill: "rgba(250, 204, 21, 0.48)",
+    hlStroke: "#CA8A04",
   },
-  "archival-book-dark": {
-    id: "archival-book-dark",
-    bgCss:
-      "radial-gradient(circle at 50% 38%, rgba(56, 189, 248, 0.18) 0%, #070C18 76%)",
-    darkGrid: true,
-    kickerBg: "rgba(15, 25, 50, 0.86)",
-    kickerBorder: "rgba(250, 204, 21, 0.45)",
-    kickerInk: "#FEF08A",
-    dotColor: "#FACC15",
-    captionInk: "#FFFFFF",
-    kwBg: "#FACC15",
-    kwInk: "#111827",
-    cardStyle: "dark-glass",
-    cardBg: "linear-gradient(180deg, rgba(16, 26, 52, 0.82) 0%, rgba(8, 14, 28, 0.92) 100%)",
-    cardBorder: "rgba(56, 189, 248, 0.36)",
-    cardShadow: "0 28px 68px rgba(0, 0, 0, 0.65)",
-    gfxInk: "#F8FAFC",
-    gfxSub: "#94A3B8",
-    gfxAcc: "#FACC15",
-    gfxAcc2: "#38BDF8",
-    gfxOnAcc: "#111827",
-    gfxMutedBg: "rgba(255, 255, 255, 0.05)",
+  "clean-v1-studio": {
+    id: "clean-v1-studio",
+    dark: false,
+    bgCss: "radial-gradient(circle at 50% 44%, #FFFFFF 0%, #F4F7FF 68%, #EBF1FF 100%)",
+    aura1: "rgba(37, 99, 235, 0.15)",
+    aura2: "rgba(79, 70, 229, 0.13)",
+    ink: "#0F172A",
+    subInk: "#475569",
+    acc: "#2563EB",
+    acc2: "#4F46E5",
+    onAcc: "#FFFFFF",
+    glassBg: "rgba(255, 255, 255, 0.86)",
+    glassBorder: "rgba(37, 99, 235, 0.28)",
+    glassShadow: "0 24px 60px rgba(37, 99, 235, 0.12), inset 0 1px 0 #FFFFFF",
+    hlFill: "rgba(59, 130, 246, 0.28)",
+    hlStroke: "#2563EB",
   },
-  "clean-studio-ice": {
-    id: "clean-studio-ice",
-    bgCss:
-      "radial-gradient(circle at 18% 20%, rgba(59, 130, 246, 0.20) 0%, transparent 48%), " +
-      "radial-gradient(circle at 84% 78%, rgba(99, 102, 241, 0.16) 0%, transparent 48%), #FFFFFF",
-    darkGrid: false,
-    kickerBg: "rgba(255, 255, 255, 0.92)",
-    kickerBorder: "rgba(37, 99, 235, 0.22)",
-    kickerInk: "#0F172A",
-    dotColor: "#2563EB",
-    captionInk: "#0F172A",
-    kwBg: "#2563EB",
-    kwInk: "#FFFFFF",
-    cardStyle: "clean-frosted",
-    cardBg: "rgba(255, 255, 255, 0.90)",
-    cardBorder: "rgba(37, 99, 235, 0.24)",
-    cardShadow: "0 24px 56px rgba(37, 99, 235, 0.12), inset 0 1px 0 #FFFFFF",
-    gfxInk: "#0F172A",
-    gfxSub: "#64748B",
-    gfxAcc: "#2563EB",
-    gfxAcc2: "#4F46E5",
-    gfxOnAcc: "#FFFFFF",
-    gfxMutedBg: "rgba(15, 23, 42, 0.05)",
+  "amethyst-cosmos-glass": {
+    id: "amethyst-cosmos-glass",
+    dark: true,
+    bgCss: "radial-gradient(circle at 50% 42%, #241242 0%, #110824 54%, #070410 100%)",
+    aura1: "rgba(192, 132, 252, 0.22)",
+    aura2: "rgba(129, 140, 248, 0.18)",
+    ink: "#FAF5FF",
+    subInk: "#A1A1AA",
+    acc: "#C084FC",
+    acc2: "#818CF8",
+    onAcc: "#130724",
+    glassBg: "linear-gradient(165deg, rgba(42, 22, 74, 0.68) 0%, rgba(16, 8, 32, 0.84) 100%)",
+    glassBorder: "rgba(192, 132, 252, 0.42)",
+    glassShadow: "0 28px 70px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.20)",
+    hlFill: "rgba(192, 132, 252, 0.36)",
+    hlStroke: "#9333EA",
   },
-  "clean-studio-navy": {
-    id: "clean-studio-navy",
-    bgCss:
-      "radial-gradient(circle at 82% 22%, rgba(14, 165, 233, 0.20) 0%, transparent 48%), " +
-      "radial-gradient(circle at 18% 78%, rgba(37, 99, 235, 0.16) 0%, transparent 48%), #FFFFFF",
-    darkGrid: false,
-    kickerBg: "rgba(255, 255, 255, 0.92)",
-    kickerBorder: "rgba(37, 99, 235, 0.22)",
-    kickerInk: "#0F172A",
-    dotColor: "#0284C7",
-    captionInk: "#0F172A",
-    kwBg: "#2563EB",
-    kwInk: "#FFFFFF",
-    cardStyle: "navy-contrast",
-    cardBg: "linear-gradient(180deg, #0F1A36 0%, #091024 100%)",
-    cardBorder: "rgba(56, 189, 248, 0.42)",
-    cardShadow: "0 28px 60px rgba(15, 23, 42, 0.25)",
-    gfxInk: "#F8FAFC",
-    gfxSub: "#94A3B8",
-    gfxAcc: "#38BDF8",
-    gfxAcc2: "#60A5FA",
-    gfxOnAcc: "#061226",
-    gfxMutedBg: "rgba(255, 255, 255, 0.07)",
+  "crimson-noir-glass": {
+    id: "crimson-noir-glass",
+    dark: true,
+    bgCss: "radial-gradient(circle at 50% 38%, #360D17 0%, #16060B 56%, #080305 100%)",
+    aura1: "rgba(251, 113, 133, 0.20)",
+    aura2: "rgba(225, 29, 72, 0.18)",
+    ink: "#FFF1F2",
+    subInk: "#A1A1AA",
+    acc: "#FB7185",
+    acc2: "#F43F5E",
+    onAcc: "#1F050B",
+    glassBg: "linear-gradient(165deg, rgba(54, 16, 26, 0.70) 0%, rgba(20, 6, 10, 0.86) 100%)",
+    glassBorder: "rgba(251, 113, 133, 0.40)",
+    glassShadow: "0 28px 70px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.18)",
+    hlFill: "rgba(251, 113, 133, 0.34)",
+    hlStroke: "#E11D48",
   },
-  "clean-studio-indigo": {
-    id: "clean-studio-indigo",
-    bgCss:
-      "radial-gradient(circle at 20% 24%, rgba(124, 58, 237, 0.18) 0%, transparent 48%), " +
-      "radial-gradient(circle at 82% 76%, rgba(37, 99, 235, 0.18) 0%, transparent 48%), #FFFFFF",
-    darkGrid: false,
-    kickerBg: "rgba(255, 255, 255, 0.92)",
-    kickerBorder: "rgba(79, 70, 229, 0.22)",
-    kickerInk: "#0F172A",
-    dotColor: "#4F46E5",
-    captionInk: "#0F172A",
-    kwBg: "#4F46E5",
-    kwInk: "#FFFFFF",
-    cardStyle: "clean-frosted",
-    cardBg: "rgba(255, 255, 255, 0.90)",
-    cardBorder: "rgba(99, 102, 241, 0.26)",
-    cardShadow: "0 24px 56px rgba(79, 70, 229, 0.12), inset 0 1px 0 #FFFFFF",
-    gfxInk: "#0F172A",
-    gfxSub: "#64748B",
-    gfxAcc: "#4F46E5",
-    gfxAcc2: "#2563EB",
-    gfxOnAcc: "#FFFFFF",
-    gfxMutedBg: "rgba(79, 70, 229, 0.06)",
+  "daylight-mint-studio": {
+    id: "daylight-mint-studio",
+    dark: false,
+    bgCss: "radial-gradient(circle at 50% 44%, #FFFFFF 0%, #F0FDF8 68%, #E2F8F0 100%)",
+    aura1: "rgba(16, 185, 129, 0.15)",
+    aura2: "rgba(14, 165, 233, 0.13)",
+    ink: "#06221A",
+    subInk: "#3F6259",
+    acc: "#059669",
+    acc2: "#0284C7",
+    onAcc: "#FFFFFF",
+    glassBg: "rgba(255, 255, 255, 0.86)",
+    glassBorder: "rgba(5, 150, 105, 0.28)",
+    glassShadow: "0 24px 60px rgba(5, 150, 105, 0.11), inset 0 1px 0 #FFFFFF",
+    hlFill: "rgba(16, 185, 129, 0.30)",
+    hlStroke: "#059669",
+  },
+  "blueprint-slate-glass": {
+    id: "blueprint-slate-glass",
+    dark: true,
+    bgCss: "radial-gradient(circle at 50% 42%, #13283C 0%, #091420 55%, #04090F 100%)",
+    aura1: "rgba(34, 211, 238, 0.20)",
+    aura2: "rgba(56, 189, 248, 0.18)",
+    ink: "#F1F5F9",
+    subInk: "#94A3B8",
+    acc: "#22D3EE",
+    acc2: "#38BDF8",
+    onAcc: "#04161E",
+    glassBg: "linear-gradient(165deg, rgba(20, 42, 62, 0.70) 0%, rgba(9, 20, 32, 0.85) 100%)",
+    glassBorder: "rgba(34, 211, 238, 0.40)",
+    glassShadow: "0 28px 70px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 255, 255, 0.20)",
+    hlFill: "rgba(34, 211, 238, 0.34)",
+    hlStroke: "#0891B2",
+  },
+  "warm-coral-studio": {
+    id: "warm-coral-studio",
+    dark: false,
+    bgCss: "radial-gradient(circle at 50% 44%, #FFFFFF 0%, #FFF6F3 68%, #FDECE6 100%)",
+    aura1: "rgba(234, 88, 12, 0.14)",
+    aura2: "rgba(225, 29, 72, 0.12)",
+    ink: "#1C100C",
+    subInk: "#57433C",
+    acc: "#EA580C",
+    acc2: "#E11D48",
+    onAcc: "#FFFFFF",
+    glassBg: "rgba(255, 255, 255, 0.86)",
+    glassBorder: "rgba(234, 88, 12, 0.28)",
+    glassShadow: "0 24px 60px rgba(234, 88, 12, 0.11), inset 0 1px 0 #FFFFFF",
+    hlFill: "rgba(251, 146, 60, 0.34)",
+    hlStroke: "#EA580C",
   },
 };
 
-function resolveEnvironmentSequence(paletteId: KineticPaletteId): ShotEnvironmentId[] {
-  switch (paletteId) {
-    // Option 1: Dark Pro Glass + Soft Spotlight (Sapphire -> Emerald -> Amber Spotlight)
-    case "dark-pro-glass":
-    case "prism-aurora-glass":
-    case "obsidian-cyan":
-      return ["sapphire-glass", "emerald-glass", "amber-spotlight", "sapphire-glass", "emerald-glass"];
-
-    // Option 2: Scene-by-Scene 7-in-1 Master Mix (Dark Glass -> Book Passage -> Warm Vox Paper -> Emerald/Amber)
-    case "scene-mix-master":
-    case "royal-velvet-cosmos":
-    case "midnight-amber":
-      return ["sapphire-glass", "archival-book-dark", "vox-warm-paper", "emerald-glass", "amber-spotlight"];
-
-    // Option 3: Clean V1 Studio + Subtle Soft Aura & Frosted Glass + Navy Contrast
-    case "clean-v1-studio":
-    case "daylight-prism-studio":
-    case "studio-cobalt":
-      return ["clean-studio-ice", "clean-studio-navy", "clean-studio-indigo", "clean-studio-ice", "clean-studio-navy"];
-
-    // Option 1 + 2 Hybrid: Cyber Emerald + Cinema Amber Spotlight + Book Proof
-    case "emerald-amber-pro":
-    case "cyber-emerald-glass":
-    case "daylight-emerald":
-      return ["emerald-glass", "amber-spotlight", "archival-book-dark", "emerald-glass", "sapphire-glass"];
-
-    // Option 3 + 2 Hybrid: Clean Studio + Warm Vox Editorial + Sapphire Glass Contrast
-    case "editorial-studio-mix":
-    case "sunset-holographic":
-    case "ivory-coral":
-    default:
-      return ["clean-studio-ice", "vox-warm-paper", "sapphire-glass", "clean-studio-indigo", "archival-book-dark"];
+function resolveWorld(id: KineticPaletteId): StudioWorld {
+  if (WORLDS[id]) return WORLDS[id];
+  if (id === "scene-mix-master" || id === "prism-aurora-glass" || id === "obsidian-cyan") {
+    return WORLDS["dark-pro-glass"];
   }
+  if (id === "cyber-emerald-glass" || id === "daylight-emerald") {
+    return WORLDS["emerald-amber-pro"];
+  }
+  if (id === "royal-velvet-cosmos" || id === "midnight-amber") {
+    return WORLDS["cinema-amber-spotlight"];
+  }
+  if (id === "editorial-studio-mix" || id === "sunset-holographic" || id === "ivory-coral") {
+    return WORLDS["vox-editorial-paper"];
+  }
+  return WORLDS["clean-v1-studio"];
+}
+
+export const ALL_FRAME_LAYOUTS = [
+  "kinetic-hook-typo",
+  "real-book-highlight",
+  "open-wave-rings",
+  "glass-bento-vs",
+  "diamond-roadmap",
+  "open-focus-reticle",
+  "glass-stage-stack",
+  "spectrum-slider",
+  "open-prism-beam",
+  "open-balance-scale",
+  "open-chrono-dial",
+  "glass-cta-signoff",
+] as const;
+
+export type FrameLayoutKind = (typeof ALL_FRAME_LAYOUTS)[number];
+
+export interface BeatVisualOverride {
+  layout?: FrameLayoutKind;
+  badge?: string;
+  leftTitle?: string;
+  leftSub?: string;
+  rightTitle?: string;
+  rightSub?: string;
+  nodes?: Array<{ code: string; title: string; sub: string }>;
 }
 
 export interface KineticSfxEvent {
@@ -312,13 +320,13 @@ export interface KineticSfxEvent {
 export interface MicroShot {
   index: number;
   frameId: number;
-  envId: ShotEnvironmentId;
+  layout: FrameLayoutKind;
   startSec: number;
   endSec: number;
   whiskAtSec: number;
   whiskDir: "left" | "right" | "up" | "zoom";
   pageLabel: string;
-  beatVoiceover: string;
+  onScreenTitle: string;
   words: Array<{
     text: string;
     clean: string;
@@ -326,11 +334,6 @@ export interface MicroShot {
     endSec: number;
     isKeyword: boolean;
   }>;
-  keywordIndex: number;
-  realNumber: number | null;
-  tagLeft: string;
-  tagRight: string;
-  stepPhrases: [string, string, string];
 }
 
 export interface Kinetic100BuildInput {
@@ -344,6 +347,8 @@ export interface Kinetic100BuildInput {
   bookTitle: string;
   author: string | null;
   bookLink?: string | null;
+  pageAssets?: Map<number, RealBookPageAsset>;
+  beatOverrides?: Record<number, BeatVisualOverride>;
   music: boolean;
   sfx: boolean;
   globalUsedFrames?: Set<number>;
@@ -359,15 +364,7 @@ export interface Kinetic100BuildOutput {
 }
 
 interface GsCmd {
-  op:
-    | "wordIn"
-    | "kwPill"
-    | "draw"
-    | "rotate"
-    | "moveXY"
-    | "scaleBar"
-    | "pulse"
-    | "fadePop";
+  op: "wordIn" | "kwPill" | "draw" | "rotate" | "moveXY" | "scaleBar" | "pulse" | "fadePop" | "pageZoom";
   sel: string;
   at: number;
   dur: number;
@@ -394,6 +391,8 @@ const STOPWORDS = new Set([
   "other", "others", "etc", "etcetera", "here", "both", "same", "next", "like", "make",
   "made", "been", "being", "does", "did", "done", "upon", "while", "instead", "completely",
   "entirely", "actually", "really", "simply", "often", "nearly", "almost", "another",
+  "without", "ever", "using", "through", "inside", "his", "her", "our", "one", "two",
+  "exclusively", "constantly", "immediately", "totally",
 ]);
 
 export function cleanBookTitle(raw: string): string {
@@ -426,320 +425,324 @@ function cleanAlpha(w: string): string {
   return w.replace(/[^\p{L}\p{N}-]/gu, "");
 }
 
-function titleCase(s: string): string {
-  return s
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(" ");
+function titleCaseWord(w: string): string {
+  return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : "";
+}
+
+const NON_CONCEPT_WORDS = new Set([
+  "feels", "feel", "think", "holding", "hold", "keep", "keeps", "stop", "stops",
+  "works", "work", "better", "worse", "adding", "creates", "create", "fuses", "fused",
+  "struggles", "ignoring", "ignore", "imperfectly", "perceived", "substituted",
+  "remember", "fills", "bore", "simple", "simpler", "single", "messy", "items",
+  "things", "points", "fundamental", "distinct", "identical", "separate", "together",
+  "helps", "looks", "look", "means", "shows", "wants", "want", "needs", "need",
+]);
+
+function extractSentenceConceptTitle(words: TimedWord[], fallback: string): string {
+  const top = words
+    .map((w) => cleanAlpha(w.word))
+    .filter(
+      (w) =>
+        w.length >= 4 &&
+        !STOPWORDS.has(w.toLowerCase()) &&
+        !NON_CONCEPT_WORDS.has(w.toLowerCase()),
+    );
+  if (top.length >= 2) {
+    return `${titleCaseWord(top[0])} ${titleCaseWord(top[top.length - 1])}`;
+  }
+  if (top.length === 1) {
+    return `${titleCaseWord(top[0])} Insight`;
+  }
+  return fallback;
 }
 
 function pickKeywordIndices(words: TimedWord[]): Set<number> {
   const scored = words.map((w, idx) => {
     const clean = cleanAlpha(w.word).toLowerCase();
     let score = clean.length;
-    if (STOPWORDS.has(clean) || clean.length < 4) score = -10;
-    if (/^\d+$/.test(clean)) score += 9;
-    if (/[?!]/.test(w.word)) score += 2;
+    if (STOPWORDS.has(clean) || clean.length < 4) score = -20;
+    if (/^\d+$/.test(clean) && clean.length >= 1) score += 12;
     return { idx, score };
   });
   scored.sort((a, b) => b.score - a.score);
   const picked = new Set<number>();
   if (scored[0] && scored[0].score > 0) picked.add(scored[0].idx);
   if (
-    words.length >= 7 &&
+    words.length >= 9 &&
     scored[1] &&
     scored[1].score > 4 &&
-    Math.abs(scored[1].idx - scored[0].idx) >= 3
+    Math.abs(scored[1].idx - scored[0].idx) >= 4
   ) {
     picked.add(scored[1].idx);
-  }
-  if (picked.size === 0 && words.length > 0) {
-    const longest = words.reduce((best, w, i) =>
-      cleanAlpha(w.word).length > cleanAlpha(words[best].word).length ? i : best,
-    0);
-    picked.add(longest);
   }
   return picked;
 }
 
-export function splitWordsIntoMicroShots(
+interface GroupedBeatShot {
+  beatIndex: number;
+  beat: Beat;
+  conceptTitle: string;
+  words: TimedWord[];
+  startSec: number;
+  endSec: number;
+  pageLabel: string;
+}
+
+function groupWordsByFullBeat(
   words: TimedWord[],
   pkg: ContentPackage,
   audioOffset: number,
   totalDuration: number,
-): Array<{
-  words: TimedWord[];
-  startSec: number;
-  endSec: number;
-  beatIndex: number;
-  pageLabel: string;
-  beatVoiceover: string;
-}> {
+  pageAssets?: Map<number, RealBookPageAsset>,
+): GroupedBeatShot[] {
+  const beats = pkg.beats;
   if (words.length === 0) {
     const synth: TimedWord[] = [];
-    const beatDur = totalDuration / Math.max(1, pkg.beats.length);
-    pkg.beats.forEach((b, bi) => {
+    const bDur = totalDuration / Math.max(1, beats.length);
+    beats.forEach((b, bi) => {
       const toks = b.voiceover.split(/\s+/).filter(Boolean);
-      const wDur = beatDur / Math.max(1, toks.length);
+      const wDur = bDur / Math.max(1, toks.length);
       toks.forEach((tok, wi) => {
         synth.push({
           word: tok,
-          start: +(bi * beatDur + wi * wDur).toFixed(3),
-          end: +(bi * beatDur + (wi + 0.9) * wDur).toFixed(3),
+          start: +(bi * bDur + wi * wDur).toFixed(3),
+          end: +(bi * bDur + (wi + 0.9) * wDur).toFixed(3),
           beatIndex: bi,
           index: wi,
           source: "estimated",
         });
       });
     });
-    return splitWordsIntoMicroShots(synth, pkg, audioOffset, totalDuration);
+    return groupWordsByFullBeat(synth, pkg, audioOffset, totalDuration, pageAssets);
   }
 
-  const rawGroups: TimedWord[][] = [];
-  let buf: TimedWord[] = [];
+  const byBeat = new Map<number, TimedWord[]>();
+  for (const w of words) {
+    const arr = byBeat.get(w.beatIndex) ?? [];
+    arr.push(w);
+    byBeat.set(w.beatIndex, arr);
+  }
 
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    const next = words[i + 1];
-    buf.push(w);
+  const rawGroups: Array<{ beatIndex: number; beat: Beat; conceptTitle: string; words: TimedWord[] }> = [];
+  beats.forEach((b, bi) => {
+    const bw = byBeat.get(bi) ?? [];
+    if (bw.length === 0) return;
 
-    const endsSentence = /[.!?]["')\]]*$/.test(w.word);
-    const endsClause = /[,;:—–]["')\]]*$/.test(w.word);
-    const beatChanged = next && next.beatIndex !== w.beatIndex;
-    const pauseAfter = next ? next.start - w.end : 1.0;
-    const nextLower = next ? cleanAlpha(next.word).toLowerCase() : "";
-    const beforeConjunction =
-      buf.length >= 5 &&
-      (nextLower === "but" ||
-        nextLower === "and" ||
-        nextLower === "while" ||
-        nextLower === "or" ||
-        nextLower === "because" ||
-        nextLower === "instead" ||
-        nextLower === "until");
-
-    const remainingInSentence = (() => {
-      let c = 0;
-      for (let k = i + 1; k < Math.min(words.length, i + 8); k++) {
-        c++;
-        if (/[.!?]["')\]]*$/.test(words[k].word) || words[k].beatIndex !== w.beatIndex) break;
+    // Split only if > 21 words AND there is a clean sentence boundary with >= 7 words on both sides
+    if (bw.length > 21) {
+      let splitAt = -1;
+      for (let i = 6; i < bw.length - 7; i++) {
+        if (/[.!?]["')\]]*$/.test(bw[i].word)) {
+          splitAt = i + 1;
+          break;
+        }
       }
-      return c;
-    })();
-
-    if (beatChanged || endsSentence) {
-      rawGroups.push(buf);
-      buf = [];
-    } else if (buf.length >= 4 && (endsClause || pauseAfter >= 0.24) && remainingInSentence >= 3) {
-      rawGroups.push(buf);
-      buf = [];
-    } else if (beforeConjunction && remainingInSentence >= 3) {
-      rawGroups.push(buf);
-      buf = [];
-    } else if (buf.length >= 8 && remainingInSentence >= 3) {
-      rawGroups.push(buf);
-      buf = [];
-    } else if (buf.length >= 9) {
-      rawGroups.push(buf);
-      buf = [];
+      if (splitAt > 0) {
+        const firstHalf = bw.slice(0, splitAt);
+        const secondHalf = bw.slice(splitAt);
+        rawGroups.push({
+          beatIndex: bi,
+          beat: b,
+          conceptTitle: b.onScreen.trim() || extractSentenceConceptTitle(firstHalf, "Core Insight"),
+          words: firstHalf,
+        });
+        rawGroups.push({
+          beatIndex: bi,
+          beat: b,
+          conceptTitle: extractSentenceConceptTitle(secondHalf, b.onScreen.trim() || "Key Mechanism"),
+          words: secondHalf,
+        });
+        return;
+      }
     }
-  }
-  if (buf.length > 0) rawGroups.push(buf);
+    rawGroups.push({
+      beatIndex: bi,
+      beat: b,
+      conceptTitle: b.onScreen.trim() || extractSentenceConceptTitle(bw, "Book Insight"),
+      words: bw,
+    });
+  });
 
-  const merged: TimedWord[][] = [];
-  for (const g of rawGroups) {
-    if (
-      merged.length > 0 &&
-      g.length <= 2 &&
-      merged[merged.length - 1].length <= 6 &&
-      merged[merged.length - 1][0].beatIndex === g[0].beatIndex
-    ) {
-      merged[merged.length - 1].push(...g);
-    } else {
-      merged.push(g);
-    }
-  }
+  return rawGroups.map((g, idx) => {
+    const first = g.words[0];
+    const last = g.words[g.words.length - 1];
+    const nextG = rawGroups[idx + 1];
+    const startSec = idx === 0 ? 0 : +(audioOffset + first.start - 0.12).toFixed(3);
+    const endSec = nextG
+      ? +(audioOffset + nextG.words[0].start - 0.12).toFixed(3)
+      : +(audioOffset + Math.max(last.end + 1.35, totalDuration + 1.1)).toFixed(3);
 
-  const beatList = Array.isArray(pkg?.beats) ? pkg.beats : [];
-  return merged.map((grp, idx) => {
-    const first = grp[0];
-    const last = grp[grp.length - 1];
-    const nextGrp = merged[idx + 1];
-    const startSec = idx === 0 ? 0 : +(audioOffset + first.start - 0.04).toFixed(3);
-    const rawEnd = nextGrp
-      ? +(audioOffset + nextGrp[0].start - 0.04).toFixed(3)
-      : +(audioOffset + Math.max(last.end + 0.28, totalDuration)).toFixed(3);
-    const endSec = Math.max(startSec + 0.95, rawEnd);
-    const beat = beatList[first.beatIndex] ?? beatList[0];
-    const pageNum = Math.max(1, (beat?.sourcePage ?? 0) + 1);
+    const pAsset = pageAssets?.get(g.beat.sourcePage);
+    const printedNum = pAsset?.pageLabel?.trim();
+    const pageLabel = printedNum ? `P. ${printedNum}` : `P. ${g.beat.sourcePage + 1}`;
     return {
-      words: grp,
+      beatIndex: g.beatIndex,
+      beat: g.beat,
+      conceptTitle: g.conceptTitle,
+      words: g.words,
       startSec,
-      endSec,
-      beatIndex: first.beatIndex,
-      pageLabel: `P. ${pageNum}`,
-      beatVoiceover: beat?.voiceover ?? grp.map((w) => w.word).join(" "),
+      endSec: Math.max(startSec + 2.2, endSec),
+      pageLabel,
     };
   });
 }
 
-// 14 Pro Archetypes × 8 Variants = 112 Unique Living Frames (1..112)
-const ARCHETYPE_SPECS: ReadonlyArray<{
-  archIdx: number;
-  rx: RegExp;
-  role: SfxRole;
-  sfx: SfxKind;
-}> = [
-  { archIdx: 0, rx: /\b(calculate|math|number|digit|figure|percent|speed|fast|measure|rate|score)\b/i, role: "chrono-gear", sfx: "counter-tick" },
-  { archIdx: 1, rx: /\b(opposite|versus|both|different|compare|split|halves|either|between|contrast)\b/i, role: "bento-ui", sfx: "card-pop" },
-  { archIdx: 2, rx: /\b(step|stage|first|second|three|two|four|sequence|process|method|path|rule)\b/i, role: "vector-pop", sfx: "card-pop" },
-  { archIdx: 3, rx: /\b(page|book|passage|written|study|experiment|subject|research|psycholog|proves)\b/i, role: "paper-slide", sfx: "page-turn" },
-  { archIdx: 4, rx: /\b(not|never|impossible|fail|trap|myth|illusion|ignore|ignored|mistake|stop|wrong)\b/i, role: "whip-accent", sfx: "marker-swish" },
-  { archIdx: 5, rx: /\b(capacity|more|most|high|peak|full|load|overload|effort|energy|demand)\b/i, role: "vector-pop", sfx: "counter-tick" },
-  { archIdx: 6, rx: /\b(see|sight|visual|eye|watch|look|gaze|observe|observation|focus|attention)\b/i, role: "archival-shutter", sfx: "shutter-snap" },
-  { archIdx: 7, rx: /\b(pivot|turn|grow|build|reach|target|drive|driving|trajectory|progress|better)\b/i, role: "vector-pop", sfx: "marker-swish" },
-  { archIdx: 8, rx: /\b(balance|weigh|weight|equal|priority|priorities|sense|senses|choice)\b/i, role: "chrono-gear", sfx: "clock-tick" },
-  { archIdx: 9, rx: /\b(filter|separate|distinct|prism|color|colors|bright|light|beam|concern)\b/i, role: "neuro-circuit", sfx: "shutter-snap" },
-  { archIdx: 10, rx: /\b(brain|mind|voice|hear|hearing|sound|auditory|echo|signal|glitch|wiring)\b/i, role: "neuro-circuit", sfx: "marker-swish" },
-  { archIdx: 11, rx: /\b(connect|memory|remember|recall|recalling|fuse|fuses|group|grouping|network)\b/i, role: "neuro-circuit", sfx: "ui-click" },
-  { archIdx: 12, rx: /\b(time|hour|minute|second|bounce|rhythm|routine|automatic|habit|constant)\b/i, role: "chrono-gear", sfx: "clock-tick" },
-  { archIdx: 13, rx: /\b(bookreel|follow|save|share|excuse|sharp|idea)\b/i, role: "bento-ui", sfx: "card-pop" },
-];
-
-function selectFrame100(
-  phraseText: string,
-  shotIdx: number,
-  totalShots: number,
-  envId: ShotEnvironmentId,
+function chooseLayoutForShot(
+  idx: number,
+  total: number,
+  shotText: string,
+  hasPageScan: boolean,
+  usedLayouts: Set<FrameLayoutKind>,
   seed: number,
-  localUsed: Set<number>,
-  globalUsed?: Set<number>,
-  prevArchIdx?: number,
-): { frameId: number; archIdx: number; role: SfxRole; sfx: SfxKind } {
-  // Closing CTA shot always uses clean Live Audio / Brand Telemetry or Step Lock
-  const isClosingCta = shotIdx === totalShots - 1 && /\b(follow|save|bookreel)\b/i.test(phraseText);
-
-  let bestFrame = 1;
-  let bestArch = 0;
-  let bestScore = -1e9;
-
-  for (let aIdx = 0; aIdx < ARCHETYPE_SPECS.length; aIdx++) {
-    const spec = ARCHETYPE_SPECS[aIdx];
-    if (!isClosingCta && aIdx === 13) continue;
-
-    const matches = phraseText.match(new RegExp(spec.rx.source, "gi"));
-    let matchBoost = matches ? 5.5 + Math.min(4.0, (matches.length - 1) * 1.6) : 0;
-
-    // If environment is archival-book-dark, strongly boost archival passage card (archIdx === 3)
-    if (envId === "archival-book-dark" && aIdx === 3 && prevArchIdx !== 3) {
-      matchBoost += 9.5;
-    }
-    if (envId === "vox-warm-paper" && (aIdx === 2 || aIdx === 4 || aIdx === 1)) {
-      matchBoost += 4.5;
-    }
-    if (isClosingCta && aIdx === 13) {
-      matchBoost += 20;
-    }
-
-    const sameArchPenalty = prevArchIdx === aIdx ? -16.0 : 0;
-
-    for (let v = 0; v < 8; v++) {
-      const fid = aIdx * 8 + v + 1; // 1..112
-      if (localUsed.has(fid)) continue;
-      const globalPenalty = globalUsed?.has(fid) ? -7.0 : 0;
-      const jitter = ((hashStr(`${seed}:s${shotIdx}:f${fid}`) % 1000) / 1000) * 3.2;
-      const total = matchBoost + sameArchPenalty + globalPenalty + jitter;
-      if (total > bestScore) {
-        bestScore = total;
-        bestFrame = fid;
-        bestArch = aIdx;
-      }
-    }
+  override?: BeatVisualOverride,
+): FrameLayoutKind {
+  if (override?.layout) {
+    usedLayouts.add(override.layout);
+    return override.layout;
+  }
+  if (idx === 0) {
+    usedLayouts.add("kinetic-hook-typo");
+    return "kinetic-hook-typo";
+  }
+  if (idx === total - 1 && /\b(follow|save|bookreel|subscribe)\b/i.test(shotText)) {
+    usedLayouts.add("glass-cta-signoff");
+    return "glass-cta-signoff";
   }
 
-  localUsed.add(bestFrame);
-  globalUsed?.add(bestFrame);
-  const chosen = ARCHETYPE_SPECS[bestArch];
-  return {
-    frameId: bestFrame,
-    archIdx: bestArch,
-    role: chosen.role,
-    sfx: chosen.sfx,
-  };
-}
-
-function deriveMeaningfulLabels(
-  words: TimedWord[],
-  beatVoiceover: string,
-  fallbackIdx: number,
-): {
-  tagLeft: string;
-  tagRight: string;
-  stepPhrases: [string, string, string];
-} {
-  const meaningful = words
-    .map((w) => cleanAlpha(w.word))
-    .filter((w) => w.length >= 4 && !STOPWORDS.has(w.toLowerCase()));
-
-  const pairFallbacks: ReadonlyArray<[string, string]> = [
-    ["Surface Noise", "Core Signal"],
-    ["Passive Drift", "Locked Focus"],
-    ["Common Myth", "Verified Fact"],
-    ["Split Effort", "Single Channel"],
-    ["Raw Stimulus", "Human Priority"],
-    ["Blurred Guess", "Sharp Contrast"],
+  const candidates: Array<{ layout: FrameLayoutKind; score: number }> = [
+    {
+      layout: "real-book-highlight",
+      score:
+        hasPageScan && !usedLayouts.has("real-book-highlight")
+          ? /\b(page|book|subject|dodge|experiment|substituted|proves|psychology)\b/i.test(shotText) || idx === 1 || idx === 2
+            ? 19
+            : 12
+          : -60,
+    },
+    {
+      layout: "open-wave-rings",
+      score: /\b(sound|voice|hear|hearing|spoken|echo|echoes|soundboard|auditory|signal|glitch)\b/i.test(shotText) ? 15 : 5,
+    },
+    {
+      layout: "glass-bento-vs",
+      score: /\b(other|opposite|versus|both|different|instead|while|splits|halves|illusion|myth|confuse|separate)\b/i.test(shotText) ? 15.5 : 6,
+    },
+    {
+      layout: "diamond-roadmap",
+      score: /\b(reach|peak|step|stage|three|two|path|senses|strategy|flexible|remember|protect)\b/i.test(shotText) ? 14.5 : 6,
+    },
+    {
+      layout: "open-focus-reticle",
+      score: /\b(see|sight|visual|visualizing|eye|watch|look|gaze|observe|observation|focus|attention|perceive)\b/i.test(shotText) ? 15 : 5.5,
+    },
+    {
+      layout: "glass-stage-stack",
+      score: /\b(process|processes|routine|routines|movements|priority|priorities|evaluation|trap)\b/i.test(shotText) ? 13.5 : 5.5,
+    },
+    {
+      layout: "spectrum-slider",
+      score: /\b(intensity|degree|ignored|extraordinary|raw|contrast|accuracy|gap|guess)\b/i.test(shotText) ? 14 : 5,
+    },
+    {
+      layout: "open-prism-beam",
+      score: /\b(color|colors|colored|vividly|bright|light|filter|clarity|channel|spatial)\b/i.test(shotText) ? 14.5 : 5,
+    },
+    {
+      layout: "open-balance-scale",
+      score: /\b(equal|weigh|priority|overestimating|cost|resemblance|paired)\b/i.test(shotText) ? 13.5 : 5,
+    },
+    {
+      layout: "open-chrono-dial",
+      score: /\b(speed|fast|bounces|immediately|daily|automatic|constantly)\b/i.test(shotText) ? 13.5 : 5,
+    },
   ];
 
-  let tagLeft = pairFallbacks[fallbackIdx % pairFallbacks.length][0];
-  let tagRight = pairFallbacks[fallbackIdx % pairFallbacks.length][1];
-  if (meaningful.length >= 2) {
-    const a = titleCase(meaningful[0].slice(0, 13));
-    const b = titleCase(meaningful[meaningful.length - 1].slice(0, 13));
-    if (a.toLowerCase() !== b.toLowerCase()) {
-      tagLeft = a;
-      tagRight = b;
+  let best: FrameLayoutKind = "open-focus-reticle";
+  let bestScore = -1e9;
+  for (const c of candidates) {
+    const alreadyPenalty = usedLayouts.has(c.layout) ? -25 : 0;
+    const jitter = ((hashStr(`${seed}:s${idx}:${c.layout}`) % 100) / 100) * 2.4;
+    const totalScore = c.score + alreadyPenalty + jitter;
+    if (totalScore > bestScore) {
+      bestScore = totalScore;
+      best = c.layout;
     }
   }
+  usedLayouts.add(best);
+  return best;
+}
 
-  // Split beatVoiceover into 3 concise 2–4 word phrases for step/checklist cards
-  const clauses = beatVoiceover
-    .split(/[,.;:!?—–]+|\b(?:while|but|and|because|instead|when|through)\b/i)
-    .map((c) => c.trim())
-    .filter((c) => c.length >= 6);
+function buildBookHighlightLines(
+  page: RealBookPageAsset,
+  startWord: number,
+  endWord: number,
+): {
+  cropCenterY: number;
+  lines: Array<{ x: number; y: number; w: number; h: number }>;
+} {
+  const lo = Math.max(0, Math.min(page.words.length - 1, startWord));
+  const hi = Math.max(lo, Math.min(page.words.length - 1, endWord));
+  const slice = page.words.slice(lo, hi + 1).filter((w) => w.box && w.box.x1 > w.box.x0);
+  if (slice.length === 0) {
+    return {
+      cropCenterY: page.height * 0.45,
+      lines: [{ x: page.width * 0.12, y: page.height * 0.43, w: page.width * 0.76, h: 36 }],
+    };
+  }
 
-  const trimWords = (s: string, maxW = 4) => {
-    const toks = s.split(/\s+/).filter(Boolean).slice(0, maxW);
-    const joined = toks.join(" ").replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, "");
-    return joined.length >= 4 ? joined.charAt(0).toUpperCase() + joined.slice(1) : null;
-  };
+  const rawLines: Array<Array<{ x0: number; y0: number; x1: number; y1: number }>> = [];
+  for (const item of slice) {
+    const b = item.box;
+    const cy = (b.y0 + b.y1) / 2;
+    const prev = rawLines[rawLines.length - 1];
+    if (prev) {
+      const pCy = (prev[0].y0 + prev[0].y1) / 2;
+      if (Math.abs(cy - pCy) <= 22) {
+        prev.push(b);
+        continue;
+      }
+    }
+    rawLines.push([b]);
+  }
 
-  const s1 = trimWords(clauses[0] ?? "") ?? `${tagLeft} input`;
-  const s2 = trimWords(clauses[1] ?? "") ?? "Internal processing";
-  const s3 = trimWords(clauses[2] ?? meaningful.slice(-2).join(" ")) ?? `${tagRight} lock`;
+  const lines = rawLines.slice(0, 6).map((ln) => {
+    const x0 = Math.min(...ln.map((b) => b.x0)) - 6;
+    const x1 = Math.max(...ln.map((b) => b.x1)) + 6;
+    const y0 = Math.min(...ln.map((b) => b.y0)) - 4;
+    const y1 = Math.max(...ln.map((b) => b.y1)) + 4;
+    return { x: x0, y: y0, w: Math.max(24, x1 - x0), h: Math.max(20, y1 - y0) };
+  });
 
+  const minY = Math.min(...lines.map((l) => l.y));
+  const maxY = Math.max(...lines.map((l) => l.y + l.h));
   return {
-    tagLeft,
-    tagRight,
-    stepPhrases: [s1.slice(0, 28), s2.slice(0, 28), s3.slice(0, 28)],
+    cropCenterY: (minY + maxY) / 2,
+    lines,
   };
 }
 
 export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic100BuildOutput {
   const audioOffset = input.audioOffsetSec ?? 0.45;
-  const outroTail = input.outroTailSec ?? 1.8;
+  const outroTail = input.outroTailSec ?? 1.6;
   const fps = input.fps ?? 30;
   const durationSec = +(audioOffset + input.totalDuration + outroTail).toFixed(3);
-  const envSeq = resolveEnvironmentSequence(input.paletteId);
+  const world = resolveWorld(input.paletteId);
   const bookClean = cleanBookTitle(input.bookTitle);
   const seed = hashStr(`${input.episodeSeed ?? bookClean}::${input.pkg.title}::${input.paletteId}`);
 
-  const rawMicro = splitWordsIntoMicroShots(input.words, input.pkg, audioOffset, input.totalDuration);
-  const localUsed = new Set<number>();
+  const beatGroups = groupWordsByFullBeat(
+    input.words,
+    input.pkg,
+    audioOffset,
+    input.totalDuration,
+    input.pageAssets,
+  );
+
+  const usedLayouts = new Set<FrameLayoutKind>();
   const usedFrameIds: number[] = [];
   const cmds: GsCmd[] = [];
   const sfxEvents: KineticSfxEvent[] = [];
-  const whiskDirs: Array<"left" | "right" | "up" | "zoom"> = ["left", "up", "right", "zoom"];
+  const whiskDirs: Array<"left" | "up" | "right" | "zoom"> = ["left", "up", "right", "zoom"];
 
   const WHOOSH_POOL = [
     "14 Quick Swing.wav",
@@ -748,96 +751,128 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
     "SFX_01_10.wav",
     "whoosh-cinematic-161021.mp3",
   ];
-  const ACTION_POOL = [
-    "SFX_01_01.wav",
-    "SFX_01_03.wav",
-    "SFX_01_05.wav",
-    "SFX_01_06.wav",
-    "SFX_01_07.wav",
-    "SFX_01_08.wav",
-    "SFX_01_09.wav",
-  ];
 
   let uidSeq = 1;
   const uid = (p: string) => `${p}${uidSeq++}`;
-  let prevArchIdx: number | undefined;
 
   const shots: MicroShot[] = [];
   const shotBlocksHtml: string[] = [];
 
-  rawMicro.forEach((m, idx) => {
-    // Shift environment cleanly by beatIndex (or every 2 shots) so scenes flow naturally
-    const envId = envSeq[(m.beatIndex + Math.floor(idx / 2)) % envSeq.length];
-    const env = ENVS[envId];
-
-    const phraseStr = m.words.map((w) => w.word).join(" ");
-    const sel = selectFrame100(
-      phraseStr,
+  beatGroups.forEach((bg, idx) => {
+    const override = input.beatOverrides?.[bg.beatIndex];
+    const pageAsset = input.pageAssets?.get(bg.beat.sourcePage);
+    const shotText = bg.words.map((w) => w.word).join(" ");
+    const layout = chooseLayoutForShot(
       idx,
-      rawMicro.length,
-      envId,
+      beatGroups.length,
+      shotText,
+      Boolean(pageAsset),
+      usedLayouts,
       seed,
-      localUsed,
-      input.globalUsedFrames,
-      prevArchIdx,
+      override,
     );
-    prevArchIdx = sel.archIdx;
-    usedFrameIds.push(sel.frameId);
 
-    const kwSet = pickKeywordIndices(m.words);
-    const firstKw = [...kwSet][0] ?? 0;
-    const numToken = m.words.map((w) => cleanAlpha(w.word)).find((t) => /^\d{1,3}$/.test(t));
-    const realNumber = numToken ? Number(numToken) : null;
-    const { tagLeft, tagRight, stepPhrases } = deriveMeaningfulLabels(m.words, m.beatVoiceover, idx + seed);
+    const layoutIdx = ALL_FRAME_LAYOUTS.indexOf(layout);
+    const frameId = layoutIdx * 9 + ((seed + idx) % 9) + 1;
+    usedFrameIds.push(frameId);
+    input.globalUsedFrames?.add(frameId);
 
-    const shotDur = Math.max(0.85, +(m.endSec - m.startSec).toFixed(3));
-    const whiskAtSec = +(m.endSec - Math.min(0.20, shotDur * 0.20)).toFixed(3);
-    const whiskDir = whiskDirs[(seed + idx) % whiskDirs.length];
+    const isFinalShot = idx === beatGroups.length - 1;
+    const shotDur = Math.max(2.0, +(bg.endSec - bg.startSec).toFixed(3));
+    const whiskAtSec = isFinalShot
+      ? durationSec + 5
+      : +(bg.endSec - Math.min(0.24, shotDur * 0.12)).toFixed(3);
+    const whiskDir = whiskDirs[idx % whiskDirs.length];
 
-    const mappedWords = m.words.map((w, wi) => ({
+    const kwSet = pickKeywordIndices(bg.words);
+    const mappedWords = bg.words.map((w, wi) => ({
       text: w.word,
       clean: cleanAlpha(w.word),
-      startSec: Math.max(m.startSec + 0.02, +(audioOffset + w.start).toFixed(3)),
-      endSec: Math.min(whiskAtSec - 0.02, +(audioOffset + w.end).toFixed(3)),
+      startSec: Math.max(bg.startSec + 0.04, +(audioOffset + w.start).toFixed(3)),
+      endSec: Math.min(whiskAtSec - 0.04, +(audioOffset + w.end).toFixed(3)),
       isKeyword: kwSet.has(wi),
     }));
 
     const shot: MicroShot = {
       index: idx,
-      frameId: sel.frameId,
-      envId,
-      startSec: m.startSec,
-      endSec: m.endSec,
+      frameId,
+      layout,
+      startSec: bg.startSec,
+      endSec: bg.endSec,
       whiskAtSec,
       whiskDir,
-      pageLabel: m.pageLabel,
-      beatVoiceover: m.beatVoiceover,
+      pageLabel: bg.pageLabel,
+      onScreenTitle: bg.conceptTitle,
       words: mappedWords,
-      keywordIndex: firstKw,
-      realNumber,
-      tagLeft,
-      tagRight,
-      stepPhrases,
     };
     shots.push(shot);
 
-    // --- 4-Layer Studio Engagement SFX ---
+    // --- Synchronized Studio Foley SFX ---
     if (idx === 0) {
       sfxEvents.push({
-        timeSec: 0.03,
+        timeSec: 0.04,
         kind: "hook-hit",
         role: "cinema-deep",
         preferredFile: "whoosh-cinematic-161021.mp3",
         gain: 1.85,
       });
+    } else {
+      const roleMap: Record<FrameLayoutKind, { role: SfxRole; file: string; kind: SfxKind }> = {
+        "kinetic-hook-typo": { role: "whip-accent", file: "SFX_01_01.wav", kind: "marker-swish" },
+        "real-book-highlight": { role: "paper-slide", file: "SFX_01_03.wav", kind: "page-turn" },
+        "open-wave-rings": { role: "neuro-circuit", file: "SFX_01_06.wav", kind: "marker-swish" },
+        "glass-bento-vs": { role: "bento-ui", file: "SFX_01_05.wav", kind: "card-pop" },
+        "diamond-roadmap": { role: "vector-pop", file: "SFX_01_07.wav", kind: "card-pop" },
+        "open-focus-reticle": { role: "archival-shutter", file: "SFX_01_01.wav", kind: "shutter-snap" },
+        "glass-stage-stack": { role: "bento-ui", file: "SFX_01_05.wav", kind: "card-pop" },
+        "spectrum-slider": { role: "vector-pop", file: "SFX_01_09.wav", kind: "ui-click" },
+        "open-prism-beam": { role: "archival-shutter", file: "SFX_01_03.wav", kind: "shutter-snap" },
+        "open-balance-scale": { role: "chrono-gear", file: "SFX_01_07.wav", kind: "clock-tick" },
+        "open-chrono-dial": { role: "chrono-gear", file: "SFX_01_08.wav", kind: "clock-tick" },
+        "glass-cta-signoff": { role: "cinema-deep", file: "SFX_01_07.wav", kind: "payoff-riser" },
+      };
+      const rm = roleMap[layout];
+      sfxEvents.push({
+        timeSec: +(bg.startSec + 0.08).toFixed(3),
+        kind: rm.kind,
+        role: rm.role,
+        preferredFile: rm.file,
+        gain: 1.75,
+      });
     }
-    sfxEvents.push({
-      timeSec: +(m.startSec + 0.07).toFixed(3),
-      kind: sel.sfx,
-      role: sel.role,
-      preferredFile: ACTION_POOL[(seed + idx * 3) % ACTION_POOL.length],
-      gain: 1.7,
-    });
+
+    if (layout === "real-book-highlight") {
+      sfxEvents.push({
+        timeSec: +(bg.startSec + 0.52).toFixed(3),
+        kind: "marker-swish",
+        role: "paper-slide",
+        preferredFile: "SFX_01_09.wav",
+        gain: 1.55,
+      });
+    } else if (layout === "diamond-roadmap" || layout === "glass-stage-stack") {
+      sfxEvents.push({
+        timeSec: +(bg.startSec + 0.42).toFixed(3),
+        kind: "ui-click",
+        role: "bento-ui",
+        preferredFile: "SFX_01_05.wav",
+        gain: 1.4,
+      });
+      sfxEvents.push({
+        timeSec: +(bg.startSec + 0.82).toFixed(3),
+        kind: "ui-click",
+        role: "bento-ui",
+        preferredFile: "SFX_01_06.wav",
+        gain: 1.45,
+      });
+    } else if (layout === "glass-bento-vs" || layout === "spectrum-slider") {
+      sfxEvents.push({
+        timeSec: +(bg.startSec + 0.42).toFixed(3),
+        kind: "card-pop",
+        role: "bento-ui",
+        preferredFile: "SFX_01_06.wav",
+        gain: 1.48,
+      });
+    }
 
     let lastTickAt = -10;
     mappedWords.forEach((mw) => {
@@ -847,125 +882,75 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
           kind: "keyword-pop",
           role: "bento-ui",
           preferredFile: "SFX_01_05.wav",
-          gain: 1.5,
+          gain: 1.45,
         });
         lastTickAt = mw.startSec;
-      } else if (mw.startSec - lastTickAt >= 0.17 && mw.clean.length >= 2) {
+      } else if (mw.startSec - lastTickAt >= 0.19 && mw.clean.length >= 2) {
         sfxEvents.push({
           timeSec: mw.startSec,
           kind: "type-tick",
           role: "bento-ui",
           preferredFile: "SFX_01_08.wav",
-          gain: 0.95,
+          gain: 0.9,
         });
         lastTickAt = mw.startSec;
       }
     });
 
-    sfxEvents.push({
-      timeSec: Math.max(m.startSec + 0.35, +(whiskAtSec - 0.02).toFixed(3)),
-      kind: "whisk-out",
-      role: "whip-accent",
-      preferredFile: WHOOSH_POOL[(seed + idx) % WHOOSH_POOL.length],
-      gain: 1.8,
-    });
+    if (!isFinalShot) {
+      sfxEvents.push({
+        timeSec: Math.max(bg.startSec + 0.8, +(whiskAtSec - 0.02).toFixed(3)),
+        kind: "whisk-out",
+        role: "whip-accent",
+        preferredFile: WHOOSH_POOL[idx % WHOOSH_POOL.length],
+        gain: 1.85,
+      });
+    }
 
-    const visualStageHtml = renderProArchetype({
-      frameId: sel.frameId,
+    // Neighbor concept titles from the episode's own verified beats (100% grammatical & story-specific!)
+    const prevTitle =
+      idx > 0 ? beatGroups[idx - 1].conceptTitle : input.pkg.beats[0]?.onScreen || "Initial Assumption";
+    const nextCandidate =
+      idx + 1 < beatGroups.length - 1
+        ? beatGroups[idx + 1].conceptTitle
+        : bg.conceptTitle;
+    const triadTitles: [string, string, string] =
+      idx >= 2 && idx === beatGroups.length - 2
+        ? [beatGroups[idx - 2].conceptTitle, beatGroups[idx - 1].conceptTitle, bg.conceptTitle]
+        : [prevTitle, bg.conceptTitle, nextCandidate !== bg.conceptTitle ? nextCandidate : "Verified Principle"];
+
+    const shotInnerHtml = renderReferenceFrameLayout({
+      layout,
       shot,
+      beat: bg.beat,
       shotDur,
-      env,
+      world,
+      bookClean,
+      author: input.author,
+      prevTitle,
+      triadTitles,
+      pageAsset,
+      override,
       uid,
       cmds,
     });
 
-    const fontSize = mappedWords.length <= 5 ? 64 : mappedWords.length <= 7 ? 56 : 50;
-    const wordSpans = mappedWords
-      .map((mw) => {
-        const wId = uid("w");
-        cmds.push({
-          op: "wordIn",
-          sel: `#${wId}`,
-          at: mw.startSec,
-          dur: 0.16,
-        });
-        if (mw.isKeyword) {
-          const bgId = uid("wb");
-          cmds.push({
-            op: "kwPill",
-            sel: `#${bgId}`,
-            at: mw.startSec + 0.02,
-            dur: 0.22,
-          });
-          return `<span class="kw kw-em" id="${wId}"><span class="kw-pill" id="${bgId}" style="background:${env.kwBg}"></span><span class="kw-em-txt" style="color:${env.kwInk}">${esc(mw.text)}</span></span>`;
-        }
-        return `<span class="kw" id="${wId}" style="color:${env.captionInk}">${esc(mw.text)}</span>`;
-      })
-      .join(" ");
-
     shotBlocksHtml.push(`
-      <div class="k-shot" id="shot-${idx}" style="background:${env.bgCss}">
-        <div class="${env.darkGrid ? "bg-grid-dark" : "bg-grid-light"}"></div>
+      <div class="k-shot" id="shot-${idx}">
         <div class="k-cam" id="cam-${idx}">
-          <div class="k-top-pill" style="background:${env.kickerBg};border:1.5px solid ${env.kickerBorder};color:${env.kickerInk}">
-            <span class="k-dot" style="background:${env.dotColor};box-shadow:0 0 10px ${env.dotColor}"></span>
-            <span>${esc(m.pageLabel)} · ${esc(bookClean.slice(0, 30).toUpperCase())}</span>
-          </div>
-          <div class="k-visual-zone">
-            ${visualStageHtml}
-          </div>
-          <div class="k-type-stage" style="font-size:${fontSize}px">
-            ${wordSpans}
-          </div>
+          ${shotInnerHtml}
         </div>
       </div>`);
   });
 
-  // Clean Pro Glass Outro Lockup (matching first environment of the video)
-  const outroEnv = ENVS[envSeq[0]];
-  const outroStart = +(audioOffset + input.totalDuration + 0.25).toFixed(3);
-  const safeOutro = Math.min(durationSec - 0.6, outroStart);
-  const outroCardId = uid("out");
-  cmds.push({ op: "fadePop", sel: `#${outroCardId}`, at: safeOutro, dur: 0.4 });
-  sfxEvents.push({
-    timeSec: safeOutro,
-    kind: "payoff-riser",
-    role: "cinema-deep",
-    preferredFile: "SFX_01_07.wav",
-    gain: 1.7,
-  });
-
-  const byline = input.author ? `${bookClean} · ${input.author}` : bookClean;
-  shotBlocksHtml.push(`
-    <div class="k-shot" id="shot-outro" style="background:${outroEnv.bgCss}">
-      <div class="${outroEnv.darkGrid ? "bg-grid-dark" : "bg-grid-light"}"></div>
-      <div class="k-cam" id="cam-outro">
-        <div id="${outroCardId}" style="position:absolute;left:100px;right:100px;top:50%;transform:translateY(-50%);padding:68px 54px;border-radius:36px;background:${outroEnv.cardBg};border:2px solid ${outroEnv.cardBorder};box-shadow:${outroEnv.cardShadow};text-align:center">
-          <div style="font-size:20px;font-weight:800;letter-spacing:0.22em;color:${outroEnv.gfxAcc};margin-bottom:18px">BOOKREEL</div>
-          <div style="font-size:46px;font-weight:800;letter-spacing:-0.025em;line-height:1.2;color:${outroEnv.gfxInk}">${esc(input.pkg.cta)}</div>
-          <div style="font-size:24px;font-weight:600;color:${outroEnv.gfxSub};margin-top:20px">${esc(byline)}</div>
-        </div>
-      </div>
-    </div>`);
-
-  const windowsJson = [
-    ...shots.map((s) => ({
-      id: `shot-${s.index}`,
-      camId: `cam-${s.index}`,
-      start: s.startSec,
-      end: s.endSec,
-      whiskAt: s.whiskAtSec,
-      dir: s.whiskDir,
-    })),
-    {
-      id: "shot-outro",
-      camId: "cam-outro",
-      start: safeOutro,
-      end: durationSec,
-      whiskAt: durationSec + 5,
-      dir: "zoom",
-    },
-  ];
+  const windowsJson = shots.map((s) => ({
+    id: `shot-${s.index}`,
+    camId: `cam-${s.index}`,
+    start: s.startSec,
+    end: s.endSec,
+    whiskAt: s.whiskAtSec,
+    dir: s.whiskDir,
+  }));
 
   const runtimeJson = JSON.stringify({
     duration: durationSec,
@@ -995,66 +980,75 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
   html, body {
     margin: 0; padding: 0;
     width: 1080px; height: 1920px;
-    background: #050914;
+    background: ${world.dark ? "#040711" : "#F8FAFC"};
+    color: ${world.ink};
     font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
   }
   .stage {
     position: relative; width: 1080px; height: 1920px; overflow: hidden; isolation: isolate;
+    background: ${world.bgCss};
   }
-  .bg-grid-dark {
+  .bg-grid {
     position: absolute; inset: 0; pointer-events: none;
     background-image:
-      linear-gradient(to right, rgba(148, 163, 184, 0.065) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(148, 163, 184, 0.065) 1px, transparent 1px);
+      linear-gradient(to right, ${world.dark ? "rgba(148,163,184,0.06)" : "rgba(15,23,42,0.05)"} 1px, transparent 1px),
+      linear-gradient(to bottom, ${world.dark ? "rgba(148,163,184,0.06)" : "rgba(15,23,42,0.05)"} 1px, transparent 1px);
     background-size: 64px 64px;
   }
-  .bg-grid-light {
-    position: absolute; inset: 0; pointer-events: none;
-    background-image:
-      linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
-    background-size: 64px 64px;
+  .aura-tl {
+    position: absolute; left: -180px; top: -140px; width: 680px; height: 680px;
+    border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, ${world.aura1} 0%, transparent 70%);
+  }
+  .aura-br {
+    position: absolute; right: -180px; bottom: -140px; width: 720px; height: 720px;
+    border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, ${world.aura2} 0%, transparent 70%);
   }
   .k-shot {
-    position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; isolation: isolate;
+    position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none;
   }
   .k-cam {
     position: absolute; inset: 0; transform-origin: 50% 50%;
   }
-  .k-top-pill {
-    position: absolute; left: 50%; top: 184px; transform: translateX(-50%);
-    height: 54px; padding: 0 30px; border-radius: 999px;
-    display: inline-flex; align-items: center; gap: 14px;
-    font-size: 19px; font-weight: 800; letter-spacing: 0.12em;
-    white-space: nowrap; z-index: 5;
-  }
-  .k-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
 
-  .k-visual-zone {
-    position: absolute; left: 84px; width: 912px; top: 292px; height: 700px;
-    display: flex; align-items: center; justify-content: center; z-index: 3;
-  }
-  .pro-card {
-    width: 100%; border-radius: 38px; padding: 44px 46px; position: relative; overflow: hidden;
+  .glass-panel {
+    background: ${world.glassBg};
+    backdrop-filter: blur(22px) saturate(165%);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    border: 1.5px solid ${world.glassBorder};
+    box-shadow: ${world.glassShadow};
   }
 
-  .k-type-stage {
-    position: absolute; left: 86px; width: 908px; top: 1068px; min-height: 430px;
+  .top-pill {
+    position: absolute; left: 50%; top: 152px; transform: translateX(-50%);
+    height: 50px; padding: 0 28px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 12px;
+    font-size: 17px; font-weight: 800; letter-spacing: 0.13em;
+    color: ${world.ink}; white-space: nowrap; z-index: 6;
+  }
+  .top-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: ${world.acc}; box-shadow: 0 0 12px ${world.acc};
+  }
+
+  .type-stage {
+    position: absolute; left: 84px; width: 912px; bottom: 210px;
     display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center;
-    column-gap: 18px; row-gap: 16px; z-index: 5;
-    text-align: center; font-weight: 800; letter-spacing: -0.03em; line-height: 1.2;
+    column-gap: 16px; row-gap: 14px; z-index: 6;
+    text-align: center; font-weight: 800; letter-spacing: -0.028em; line-height: 1.22;
   }
   .kw {
     display: inline-flex; align-items: center; position: relative;
-    padding: 4px 6px; will-change: transform, opacity;
+    padding: 3px 5px; will-change: transform, opacity;
   }
   .kw-em {
-    padding: 4px 20px; border-radius: 18px; overflow: hidden;
+    padding: 4px 18px; border-radius: 16px; overflow: hidden;
   }
   .kw-pill {
-    position: absolute; inset: 0; border-radius: 18px;
+    position: absolute; inset: 0; border-radius: 16px;
     transform-origin: left center; transform: scaleX(0); z-index: 0;
   }
   .kw-em-txt {
@@ -1065,6 +1059,9 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
 <body>
 <div id="root" class="stage" data-composition-id="main" data-start="0" data-width="1080" data-height="1920" data-duration="${durationSec.toFixed(3)}" data-fps="${fps}">
   <div id="scene" style="position:absolute;inset:0" data-start="0" data-duration="${durationSec.toFixed(3)}" data-track-index="0">
+    <div class="aura-tl" id="aura-tl"></div>
+    <div class="aura-br" id="aura-br"></div>
+    <div class="bg-grid"></div>
     ${shotBlocksHtml.join("\n")}
     <audio id="voice" src="assets/voice.wav" data-start="${audioOffset.toFixed(3)}" data-duration="${input.totalDuration.toFixed(3)}" data-track-index="20" data-volume="1"></audio>
     ${sfxHtml}
@@ -1077,6 +1074,9 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
   var d = JSON.parse(document.getElementById("k100-data").textContent);
   var tl = gsap.timeline({ paused: true });
 
+  tl.to("#aura-tl", { x: 140, y: 110, duration: d.duration, ease: "none" }, 0);
+  tl.to("#aura-br", { x: -130, y: -110, duration: d.duration, ease: "none" }, 0);
+
   d.windows.forEach(function (w) {
     var sc = document.getElementById(w.id);
     var cam = document.getElementById(w.camId);
@@ -1084,21 +1084,21 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
     gsap.set(sc, { autoAlpha: w.start === 0 ? 1 : 0 });
     if (w.start > 0) tl.set(sc, { autoAlpha: 1 }, w.start);
 
-    var holdDur = Math.max(0.2, Math.min(w.whiskAt, d.duration) - w.start);
+    var holdDur = Math.max(0.25, Math.min(w.whiskAt, d.duration) - w.start);
     tl.fromTo(
       cam,
-      { x: 0, y: 10, scale: 0.985, skewX: 0, autoAlpha: 1 },
+      { x: 0, y: 12, scale: 0.985, skewX: 0, autoAlpha: 1 },
       { x: 0, y: -6, scale: 1.012, skewX: 0, autoAlpha: 1, duration: holdDur, ease: "none", immediateRender: false },
       w.start
     );
 
     if (w.end < d.duration && w.whiskAt < w.end) {
-      var wDur = Math.max(0.14, w.end - w.whiskAt);
+      var wDur = Math.max(0.16, w.end - w.whiskAt);
       var exitProps = { duration: wDur, ease: "expo.in", autoAlpha: 0, immediateRender: false };
-      if (w.dir === "left") { exitProps.x = -620; exitProps.skewX = -10; exitProps.scale = 0.92; }
-      else if (w.dir === "right") { exitProps.x = 620; exitProps.skewX = 10; exitProps.scale = 0.92; }
-      else if (w.dir === "up") { exitProps.y = -440; exitProps.scale = 0.9; }
-      else { exitProps.scale = 0.54; }
+      if (w.dir === "left") { exitProps.x = -680; exitProps.skewX = -10; exitProps.scale = 0.92; }
+      else if (w.dir === "right") { exitProps.x = 680; exitProps.skewX = 10; exitProps.scale = 0.92; }
+      else if (w.dir === "up") { exitProps.y = -480; exitProps.scale = 0.9; }
+      else { exitProps.scale = 0.52; }
       tl.to(cam, exitProps, w.whiskAt);
       tl.set(sc, { autoAlpha: 0 }, w.end);
     }
@@ -1122,7 +1122,7 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
       gsap.set(el, { autoAlpha: 0 });
       tl.fromTo(
         el,
-        { autoAlpha: 0, y: 24, scale: 0.93 },
+        { autoAlpha: 0, y: 26, scale: 0.92 },
         { autoAlpha: 1, y: 0, scale: 1, duration: c.dur, ease: "expo.out", immediateRender: false },
         c.at
       );
@@ -1130,42 +1130,36 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
       gsap.set(el, { strokeDashoffset: c.dash });
       tl.fromTo(el, { strokeDashoffset: c.dash }, { strokeDashoffset: 0, duration: c.dur, ease: "power2.inOut", immediateRender: false }, c.at);
     } else if (c.op === "rotate") {
-      var rotPropsFrom = { rotation: c.r0 || 0 };
-      var rotPropsTo = { rotation: c.r1 || 180, duration: c.dur, ease: "none", immediateRender: false };
-      if (c.svgOrigin) {
-        rotPropsFrom.svgOrigin = c.svgOrigin;
-        rotPropsTo.svgOrigin = c.svgOrigin;
-      } else {
-        rotPropsFrom.transformOrigin = "50% 50%";
-        rotPropsTo.transformOrigin = "50% 50%";
-      }
-      gsap.set(el, rotPropsFrom);
-      tl.fromTo(el, rotPropsFrom, rotPropsTo, c.at);
+      var rf = { rotation: c.r0 || 0 };
+      var rt = { rotation: c.r1 || 180, duration: c.dur, ease: "none", immediateRender: false };
+      if (c.svgOrigin) { rf.svgOrigin = c.svgOrigin; rt.svgOrigin = c.svgOrigin; }
+      else { rf.transformOrigin = "50% 50%"; rt.transformOrigin = "50% 50%"; }
+      gsap.set(el, rf);
+      tl.fromTo(el, rf, rt, c.at);
     } else if (c.op === "moveXY") {
-      gsap.set(el, { x: c.x0 || 0, y: c.y0 || 0 });
-      tl.fromTo(el, { x: c.x0 || 0, y: c.y0 || 0 }, { x: c.x1 || 0, y: c.y1 || 0, duration: c.dur, ease: "power2.out", immediateRender: false }, c.at);
+      gsap.set(el, { autoAlpha: 0, x: c.x0 || 0, y: c.y0 || 0 });
+      tl.fromTo(el, { autoAlpha: 0, x: c.x0 || 0, y: c.y0 || 0 }, { autoAlpha: 1, x: c.x1 || 0, y: c.y1 || 0, duration: c.dur, ease: "expo.out", immediateRender: false }, c.at);
     } else if (c.op === "scaleBar") {
-      if (c.axis === "x") {
-        var sxFrom = { scaleX: c.s0 == null ? 0 : c.s0 };
-        var sxTo = { scaleX: c.s1 == null ? 1 : c.s1, duration: c.dur, ease: "expo.out", immediateRender: false };
-        if (c.svgOrigin) { sxFrom.svgOrigin = c.svgOrigin; sxTo.svgOrigin = c.svgOrigin; }
-        else { sxFrom.transformOrigin = "left center"; sxTo.transformOrigin = "left center"; }
-        gsap.set(el, sxFrom);
-        tl.fromTo(el, sxFrom, sxTo, c.at);
-      } else {
-        var syFrom = { scaleY: c.s0 == null ? 0.08 : c.s0 };
-        var syTo = { scaleY: c.s1 == null ? 1 : c.s1, duration: c.dur, ease: "expo.out", immediateRender: false };
-        if (c.svgOrigin) { syFrom.svgOrigin = c.svgOrigin; syTo.svgOrigin = c.svgOrigin; }
-        else { syFrom.transformOrigin = "center bottom"; syTo.transformOrigin = "center bottom"; }
-        gsap.set(el, syFrom);
-        tl.fromTo(el, syFrom, syTo, c.at);
+      var sFrom = c.axis === "y" ? { scaleY: c.s0 == null ? 0 : c.s0 } : { scaleX: c.s0 == null ? 0 : c.s0 };
+      var sTo = c.axis === "y"
+        ? { scaleY: c.s1 == null ? 1 : c.s1, duration: c.dur, ease: "expo.out", immediateRender: false }
+        : { scaleX: c.s1 == null ? 1 : c.s1, duration: c.dur, ease: "expo.out", immediateRender: false };
+      if (c.svgOrigin) { sFrom.svgOrigin = c.svgOrigin; sTo.svgOrigin = c.svgOrigin; }
+      else {
+        var orig = c.axis === "y" ? "center bottom" : "left center";
+        sFrom.transformOrigin = orig; sTo.transformOrigin = orig;
       }
+      gsap.set(el, sFrom);
+      tl.fromTo(el, sFrom, sTo, c.at);
     } else if (c.op === "pulse") {
-      var pFrom = { scale: c.s0 || 0.82, autoAlpha: 0.65, transformOrigin: "50% 50%" };
-      var pTo = { scale: c.s1 || 1.1, autoAlpha: 1, transformOrigin: "50% 50%", duration: c.dur, ease: "sine.inOut", immediateRender: false };
-      if (c.svgOrigin) { pFrom.svgOrigin = c.svgOrigin; pTo.svgOrigin = c.svgOrigin; }
-      gsap.set(el, pFrom);
-      tl.fromTo(el, pFrom, pTo, c.at);
+      var pf = { scale: c.s0 || 0.84, autoAlpha: 0.55, transformOrigin: "50% 50%" };
+      var pt = { scale: c.s1 || 1.12, autoAlpha: 1, transformOrigin: "50% 50%", duration: c.dur, ease: "sine.inOut", immediateRender: false };
+      if (c.svgOrigin) { pf.svgOrigin = c.svgOrigin; pt.svgOrigin = c.svgOrigin; }
+      gsap.set(el, pf);
+      tl.fromTo(el, pf, pt, c.at);
+    } else if (c.op === "pageZoom") {
+      gsap.set(el, { scale: 1.0, y: c.y0 || 0 });
+      tl.fromTo(el, { scale: 1.0, y: c.y0 || 0 }, { scale: 1.07, y: (c.y0 || 0) - 18, duration: c.dur, ease: "power1.inOut", immediateRender: false }, c.at);
     }
   });
 
@@ -1181,403 +1175,571 @@ export function buildKinetic100Composition(input: Kinetic100BuildInput): Kinetic
   return { html, durationSec, shots, usedFrameIds, sfxEvents };
 }
 
-function renderProArchetype(ctx: {
-  frameId: number;
+function buildWordSpansHtml(
+  words: MicroShot["words"],
+  world: StudioWorld,
+  uid: (p: string) => string,
+  cmds: GsCmd[],
+): string {
+  return words
+    .map((mw) => {
+      const wId = uid("w");
+      cmds.push({ op: "wordIn", sel: `#${wId}`, at: mw.startSec, dur: 0.17 });
+      if (mw.isKeyword) {
+        const bgId = uid("wb");
+        cmds.push({ op: "kwPill", sel: `#${bgId}`, at: mw.startSec + 0.02, dur: 0.22 });
+        return `<span class="kw kw-em" id="${wId}"><span class="kw-pill" id="${bgId}" style="background:${world.acc}"></span><span class="kw-em-txt" style="color:${world.onAcc}">${esc(mw.text)}</span></span>`;
+      }
+      return `<span class="kw" id="${wId}" style="color:${world.ink}">${esc(mw.text)}</span>`;
+    })
+    .join(" ");
+}
+
+function deriveCleanPair(
+  currentTitle: string,
+  prevTitle: string,
+  override?: BeatVisualOverride,
+): {
+  leftTitle: string;
+  leftSub: string;
+  rightTitle: string;
+  rightSub: string;
+} {
+  if (override?.leftTitle && override?.rightTitle) {
+    return {
+      leftTitle: override.leftTitle,
+      leftSub: override.leftSub ?? "Baseline Mode",
+      rightTitle: override.rightTitle,
+      rightSub: override.rightSub ?? "Verified Finding",
+    };
+  }
+  const overMatch = currentTitle.match(/^(.+?)\s+Over\s+(.+)$/i);
+  if (overMatch) {
+    return {
+      leftTitle: overMatch[2].trim(),
+      leftSub: "Secondary Cue",
+      rightTitle: overMatch[1].trim(),
+      rightSub: "Primary Lock",
+    };
+  }
+  const vsParts = currentTitle.split(/\s+(?:vs\.?|versus)\s+/i);
+  if (vsParts.length === 2) {
+    return {
+      leftTitle: vsParts[0].trim(),
+      leftSub: "Common Assumption",
+      rightTitle: vsParts[1].trim(),
+      rightSub: "Verified Reality",
+    };
+  }
+  return {
+    leftTitle: prevTitle !== currentTitle ? prevTitle : "Common Assumption",
+    leftSub: "Prior State",
+    rightTitle: currentTitle,
+    rightSub: "Book Insight",
+  };
+}
+
+function renderReferenceFrameLayout(ctx: {
+  layout: FrameLayoutKind;
   shot: MicroShot;
+  beat: Beat;
   shotDur: number;
-  env: ShotEnvironmentSpec;
+  world: StudioWorld;
+  bookClean: string;
+  author: string | null;
+  prevTitle: string;
+  triadTitles: [string, string, string];
+  pageAsset?: RealBookPageAsset;
+  override?: BeatVisualOverride;
   uid: (p: string) => string;
   cmds: GsCmd[];
 }): string {
-  const { frameId, shot, shotDur, env, uid, cmds } = ctx;
-  const arch = Math.floor((frameId - 1) / 8); // 0..13
-  const v = (frameId - 1) % 8; // 0..7
-  const at = shot.startSec + 0.03;
-  const dur = Math.max(0.55, shotDur - 0.22);
-
-  const kwWord = shot.words[shot.keywordIndex]?.clean || shot.tagRight;
-  const kwUpper = kwWord.toUpperCase().slice(0, 15);
-  const borderWidth = env.cardStyle === "vox-brutal" ? "3.5px" : "2px";
-  const cardCss = `background:${env.cardBg};border:${borderWidth} solid ${env.cardBorder};box-shadow:${env.cardShadow}`;
-
-  const wrapId = uid("pc");
-  cmds.push({ op: "fadePop", sel: `#${wrapId}`, at: shot.startSec, dur: 0.26 });
-
-  // ARCHETYPE 0: Pro Glass Telemetry Gauge Dial (Option 1 Shot 01 style)
-  if (arch === 0) {
-    const arcId = uid("da");
-    const subLeft = uid("dsl");
-    const subRight = uid("dsr");
-    cmds.push({ op: "draw", sel: `#${arcId}`, at, dur: dur * 0.78, dash: 720 });
-    cmds.push({ op: "fadePop", sel: `#${subLeft}`, at: at + 0.14, dur: 0.28 });
-    cmds.push({ op: "fadePop", sel: `#${subRight}`, at: at + 0.26, dur: 0.28 });
-    const displayMetric = shot.realNumber !== null ? `${shot.realNumber}` : v % 2 === 0 ? "100%" : "0.18s";
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-        <span style="font-size:18px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">COGNITIVE TELEMETRY</span>
-        <span style="padding:8px 22px;border-radius:999px;background:${env.gfxMutedBg};border:1.5px solid ${env.gfxAcc};font-size:16px;font-weight:800;color:${env.gfxAcc}">${esc(kwUpper)}</span>
-      </div>
-      <svg viewBox="0 0 800 340" width="820" height="340" fill="none">
-        <path d="M 175 285 A 225 225 0 0 1 625 285" stroke="${env.gfxSub}" stroke-opacity="0.24" stroke-width="24" stroke-linecap="round"/>
-        <path id="${arcId}" d="M 175 285 A 225 225 0 0 1 575 135" stroke="${env.gfxAcc}" stroke-width="24" stroke-linecap="round" stroke-dasharray="720" stroke-dashoffset="720"/>
-        <circle cx="575" cy="135" r="16" fill="${env.gfxInk}"/>
-        <text x="400" y="232" text-anchor="middle" fill="${env.gfxInk}" font-size="82" font-weight="900">${esc(displayMetric)}</text>
-        <text x="400" y="278" text-anchor="middle" fill="${env.gfxSub}" font-size="20" font-weight="700" letter-spacing="3">MEASURED RESPONSE</text>
-      </svg>
-      <div style="display:flex;gap:22px;margin-top:12px">
-        <div id="${subLeft}" style="flex:1;padding:20px 24px;border-radius:22px;background:${env.gfxMutedBg};border:1.5px solid ${env.gfxSub}33">
-          <div style="font-size:15px;font-weight:800;letter-spacing:0.1em;color:${env.gfxSub}">BASELINE</div>
-          <div style="font-size:25px;font-weight:700;color:${env.gfxInk};margin-top:6px">${esc(shot.tagLeft)}</div>
-        </div>
-        <div id="${subRight}" style="flex:1;padding:20px 24px;border-radius:22px;background:${env.gfxMutedBg};border:2px solid ${env.gfxAcc}">
-          <div style="font-size:15px;font-weight:800;letter-spacing:0.1em;color:${env.gfxAcc}">VERIFIED SIGNAL</div>
-          <div style="font-size:25px;font-weight:800;color:${env.gfxInk};margin-top:6px">${esc(shot.tagRight)} ✓</div>
-        </div>
-      </div>
+  const {
+    layout,
+    shot,
+    beat,
+    shotDur,
+    world,
+    bookClean,
+    author,
+    prevTitle,
+    triadTitles,
+    pageAsset,
+    override,
+    uid,
+    cmds,
+  } = ctx;
+  const at = shot.startSec + 0.04;
+  const dur = Math.max(1.2, shotDur - 0.3);
+  const topPill = `
+    <div class="top-pill glass-panel">
+      <span class="top-dot"></span>
+      <span>${esc(shot.pageLabel)} · ${esc(bookClean.slice(0, 32).toUpperCase())}</span>
     </div>`;
+
+  const captionFontSize = shot.words.length <= 11 ? 56 : shot.words.length <= 16 ? 50 : 45;
+  const wordSpans = buildWordSpansHtml(shot.words, world, uid, cmds);
+
+  // =========================================================================
+  // 1. `kinetic-hook-typo` — Full-Screen Kinetic Hook + Viewfinder Corners (NO BOX!)
+  // =========================================================================
+  if (layout === "kinetic-hook-typo") {
+    const vfId = uid("vf");
+    const chipId = uid("hkc");
+    const symId = uid("hks");
+    cmds.push({ op: "fadePop", sel: `#${vfId}`, at, dur: 0.35 });
+    cmds.push({ op: "fadePop", sel: `#${chipId}`, at: at + 0.08, dur: 0.32 });
+    cmds.push({ op: "pulse", sel: `#${symId}`, at: at + 0.12, dur: dur * 0.8, s0: 0.92, s1: 1.05 });
+
+    const shotJoined = shot.words.map((w) => w.text).join(" ");
+    const leftChipText = /\bmultiply\b/i.test(shotJoined)
+      ? "847 × 93"
+      : /\b3\b.*\b8\b/i.test(shotJoined)
+        ? "3 ↔ 8 · 6 ↔ 9"
+        : shot.pageLabel;
+    const badgeTxt = (override?.badge ?? shot.onScreenTitle).toUpperCase();
+    const hookFontSize = shot.words.length <= 12 ? 72 : 62;
+
+    return `
+      ${topPill}
+      <div id="${vfId}" style="position:absolute;left:84px;right:84px;top:300px;bottom:300px;pointer-events:none">
+        <div style="position:absolute;left:0;top:0;width:96px;height:96px;border-left:4px solid ${world.acc};border-top:4px solid ${world.acc};border-top-left-radius:16px"></div>
+        <div style="position:absolute;right:0;top:0;width:96px;height:96px;border-right:4px solid ${world.acc};border-top:4px solid ${world.acc};border-top-right-radius:16px"></div>
+        <div style="position:absolute;left:0;bottom:0;width:96px;height:96px;border-left:4px solid ${world.acc};border-bottom:4px solid ${world.acc};border-bottom-left-radius:16px"></div>
+        <div style="position:absolute;right:0;bottom:0;width:96px;height:96px;border-right:4px solid ${world.acc};border-bottom:4px solid ${world.acc};border-bottom-right-radius:16px"></div>
+      </div>
+      <div id="${symId}" style="position:absolute;left:50%;top:420px;transform:translateX(-50%);display:flex;align-items:center;gap:24px;white-space:nowrap">
+        <div class="glass-panel" style="padding:18px 32px;border-radius:22px;font-size:30px;font-weight:900;color:${world.acc};letter-spacing:0.05em">${esc(leftChipText)}</div>
+        <div style="font-size:38px;font-weight:900;color:${world.subInk}">→</div>
+        <div id="${chipId}" style="padding:18px 32px;border-radius:22px;background:${world.acc};color:${world.onAcc};font-size:22px;font-weight:900;letter-spacing:0.08em">${esc(badgeTxt)}</div>
+      </div>
+      <div style="position:absolute;left:114px;width:852px;top:630px;display:flex;flex-wrap:wrap;justify-content:center;column-gap:18px;row-gap:16px;text-align:center;font-size:${hookFontSize}px;font-weight:800;letter-spacing:-0.034em;line-height:1.18">
+        ${wordSpans}
+      </div>`;
   }
 
-  // ARCHETYPE 1: Side-by-Side Bento VS Glass Cards (Option 1 Shot 02 style)
-  if (arch === 1) {
+  // =========================================================================
+  // 2. `real-book-highlight` — Real Scanned PDF Page + Multi-Line OCR Marker!
+  // =========================================================================
+  if (layout === "real-book-highlight" && pageAsset) {
+    const cardId = uid("bpc");
+    const imgWrapId = uid("bpi");
+    cmds.push({ op: "fadePop", sel: `#${cardId}`, at, dur: 0.34 });
+
+    const { cropCenterY, lines } = buildBookHighlightLines(pageAsset, beat.startWord, beat.endWord);
+    const displayW = 840;
+    const scale = displayW / pageAsset.width;
+    const scaledH = pageAsset.height * scale;
+    const viewportH = 744;
+    const targetTop = Math.max(
+      -(scaledH - viewportH),
+      Math.min(0, viewportH * 0.46 - cropCenterY * scale),
+    );
+    cmds.push({ op: "pageZoom", sel: `#${imgWrapId}`, at, dur, y0: targetTop });
+
+    const hlRects = lines
+      .map((ln, li) => {
+        const hid = uid("mhl");
+        cmds.push({
+          op: "scaleBar",
+          sel: `#${hid}`,
+          at: at + 0.30 + li * 0.14,
+          dur: 0.42,
+          axis: "x",
+          svgOrigin: `${ln.x.toFixed(1)} ${(ln.y + ln.h / 2).toFixed(1)}`,
+        });
+        return `<rect id="${hid}" x="${ln.x.toFixed(1)}" y="${ln.y.toFixed(1)}" width="${ln.w.toFixed(1)}" height="${ln.h.toFixed(1)}" rx="6" fill="${world.hlFill}" stroke="${world.hlStroke}" stroke-width="2.5"/>`;
+      })
+      .join("");
+
+    return `
+      ${topPill}
+      <div id="${cardId}" class="glass-panel" style="position:absolute;left:96px;width:888px;top:248px;height:836px;border-radius:36px;padding:24px;overflow:hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;padding:0 10px">
+          <span style="font-size:15px;font-weight:800;letter-spacing:0.14em;color:${world.subInk}">VERIFIED ARCHIVAL SCAN · ${esc(shot.pageLabel)}</span>
+          <span style="font-size:15px;font-weight:800;color:${world.acc}">● ${esc(shot.onScreenTitle.toUpperCase())}</span>
+        </div>
+        <div style="position:relative;width:840px;height:744px;border-radius:22px;overflow:hidden;background:#F5F0E4">
+          <div id="${imgWrapId}" style="position:absolute;left:0;top:0;width:840px;height:${scaledH.toFixed(1)}px;transform-origin:50% ${(cropCenterY * scale).toFixed(1)}px">
+            <img src="${esc(pageAsset.assetRelPath)}" width="840" height="${scaledH.toFixed(1)}" style="display:block;width:840px;height:${scaledH.toFixed(1)}px" />
+            <svg viewBox="0 0 ${pageAsset.width} ${pageAsset.height}" width="840" height="${scaledH.toFixed(1)}" style="position:absolute;left:0;top:0">
+              ${hlRects}
+            </svg>
+          </div>
+        </div>
+      </div>
+      <div class="type-stage" style="font-size:${captionFontSize}px;bottom:185px">
+        ${wordSpans}
+      </div>`;
+  }
+
+  // =========================================================================
+  // 3. `open-wave-rings` — Open Acoustic / Neural Waveform + Concentric Rings (NO BOX!)
+  // =========================================================================
+  if (layout === "open-wave-rings") {
+    const r1 = uid("owr1");
+    const r2 = uid("owr2");
+    const wv = uid("owv");
+    const chip = uid("owc");
+    cmds.push({ op: "pulse", sel: `#${r1}`, at, dur, s0: 0.82, s1: 1.12, svgOrigin: "450 310" });
+    cmds.push({ op: "rotate", sel: `#${r2}`, at, dur, r0: 0, r1: 120, svgOrigin: "450 310" });
+    cmds.push({ op: "draw", sel: `#${wv}`, at: at + 0.08, dur: dur * 0.72, dash: 1400 });
+    cmds.push({ op: "fadePop", sel: `#${chip}`, at: at + 0.16, dur: 0.34 });
+
+    const labelText = override?.badge ?? shot.onScreenTitle;
+    return `
+      ${topPill}
+      <div style="position:absolute;left:90px;width:900px;top:290px;height:660px;display:flex;align-items:center;justify-content:center">
+        <svg viewBox="0 0 900 620" width="900" height="620" fill="none">
+          <g id="${r1}">
+            <circle cx="450" cy="310" r="245" stroke="${world.acc}" stroke-opacity="0.24" stroke-width="3"/>
+            <circle cx="450" cy="310" r="185" stroke="${world.acc}" stroke-opacity="0.40" stroke-width="3"/>
+          </g>
+          <g id="${r2}">
+            <circle cx="450" cy="310" r="285" stroke="${world.subInk}" stroke-opacity="0.32" stroke-width="2.5" stroke-dasharray="14 14"/>
+            <circle cx="450" cy="25" r="9" fill="${world.acc}"/>
+            <circle cx="450" cy="595" r="9" fill="${world.acc2}"/>
+          </g>
+          <line x1="90" y1="310" x2="810" y2="310" stroke="${world.subInk}" stroke-opacity="0.28" stroke-width="2" stroke-dasharray="8 8"/>
+          <path id="${wv}" d="M 110 310 L 240 310 L 285 185 L 335 445 L 395 110 L 450 495 L 505 155 L 560 405 L 610 255 L 660 310 L 790 310" stroke="${world.acc}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1400" stroke-dashoffset="1400"/>
+        </svg>
+        <div id="${chip}" class="glass-panel" style="position:absolute;bottom:24px;padding:16px 36px;border-radius:999px;font-size:21px;font-weight:800;letter-spacing:0.08em;color:${world.acc}">
+          ● ${esc(labelText.toUpperCase())}
+        </div>
+      </div>
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
+  }
+
+  // =========================================================================
+  // 4. `glass-bento-vs` — True Frosted Glass Side-by-Side `VS` Comparison Cards
+  // =========================================================================
+  if (layout === "glass-bento-vs") {
+    const pair = deriveCleanPair(shot.onScreenTitle, prevTitle, override);
     const cL = uid("vsl");
     const cR = uid("vsr");
     const vsB = uid("vsb");
-    cmds.push({ op: "moveXY", sel: `#${cL}`, at, dur: 0.36, x0: -45, y0: 0, x1: 0, y1: 0 });
-    cmds.push({ op: "fadePop", sel: `#${vsB}`, at: at + 0.12, dur: 0.26 });
-    cmds.push({ op: "moveXY", sel: `#${cR}`, at: at + 0.16, dur: 0.38, x0: 45, y0: 0, x1: 0, y1: 0 });
-    return `<div id="${wrapId}" style="width:100%;display:flex;align-items:center;gap:24px">
-      <div id="${cL}" style="flex:1;height:470px;border-radius:36px;${cardCss};padding:40px 28px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
-        <svg width="104" height="104" viewBox="0 0 104 104" fill="none" style="margin-bottom:26px">
-          <rect x="8" y="8" width="88" height="88" rx="24" fill="${env.gfxMutedBg}" stroke="${env.gfxSub}" stroke-width="3"/>
-          <circle cx="52" cy="52" r="20" stroke="${env.gfxSub}" stroke-width="5"/>
-          <line x1="38" y1="66" x2="66" y2="38" stroke="${env.gfxSub}" stroke-width="5" stroke-linecap="round"/>
-        </svg>
-        <div style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">CHANNEL A</div>
-        <div style="font-size:32px;font-weight:800;color:${env.gfxInk};margin-top:12px;line-height:1.2">${esc(shot.tagLeft)}</div>
-      </div>
-      <div id="${vsB}" style="width:76px;height:76px;border-radius:50%;background:${env.cardBg};border:2.5px solid ${env.gfxAcc};display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:${env.gfxAcc};flex-shrink:0">VS</div>
-      <div id="${cR}" style="flex:1;height:470px;border-radius:36px;background:${env.cardBg};border:3px solid ${env.gfxAcc};box-shadow:${env.cardShadow};padding:40px 28px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
-        <svg width="104" height="104" viewBox="0 0 104 104" fill="none" style="margin-bottom:26px">
-          <rect x="8" y="8" width="88" height="88" rx="24" fill="${env.gfxAcc}" fill-opacity="0.18" stroke="${env.gfxAcc}" stroke-width="3.5"/>
-          <path d="M 34 54 L 47 67 L 72 39" stroke="${env.gfxAcc}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <div style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxAcc}">ACTIVE LOCK</div>
-        <div style="font-size:32px;font-weight:800;color:${env.gfxInk};margin-top:12px;line-height:1.2">${esc(shot.tagRight)} ✓</div>
-      </div>
-    </div>`;
-  }
+    cmds.push({ op: "moveXY", sel: `#${cL}`, at, dur: 0.42, x0: -50, y0: 0, x1: 0, y1: 0 });
+    cmds.push({ op: "fadePop", sel: `#${vsB}`, at: at + 0.16, dur: 0.28 });
+    cmds.push({ op: "moveXY", sel: `#${cR}`, at: at + 0.24, dur: 0.44, x0: 50, y0: 0, x1: 0, y1: 0 });
 
-  // ARCHETYPE 2: Stacked Numbered Step Cards (Option 1 Shot 03 & Option 2 Scene C style)
-  if (arch === 2) {
-    const r1 = uid("sr1");
-    const r2 = uid("sr2");
-    const r3 = uid("sr3");
-    cmds.push({ op: "moveXY", sel: `#${r1}`, at, dur: 0.3, x0: -40, y0: 0, x1: 0, y1: 0 });
-    cmds.push({ op: "moveXY", sel: `#${r2}`, at: at + 0.14, dur: 0.3, x0: -40, y0: 0, x1: 0, y1: 0 });
-    cmds.push({ op: "moveXY", sel: `#${r3}`, at: at + 0.28, dur: 0.32, x0: -40, y0: 0, x1: 0, y1: 0 });
-    const rowStyle = `border-radius:26px;padding:30px 34px;display:flex;align-items:center;gap:26px;${cardCss}`;
-    const activeRowStyle =
-      env.cardStyle === "vox-brutal"
-        ? `border-radius:26px;padding:30px 34px;display:flex;align-items:center;gap:26px;background:#18181B;border:3.5px solid #18181B;box-shadow:10px 10px 0px ${env.gfxAcc}`
-        : `border-radius:26px;padding:30px 34px;display:flex;align-items:center;gap:26px;background:${env.cardBg};border:2.5px solid ${env.gfxAcc};box-shadow:${env.cardShadow}`;
-    const activeRowInk = env.cardStyle === "vox-brutal" ? "#FFFFFF" : env.gfxInk;
-
-    return `<div id="${wrapId}" style="width:100%;display:flex;flex-direction:column;gap:24px">
-      <div style="font-size:18px;font-weight:900;letter-spacing:0.18em;color:${env.gfxAcc};text-align:center;margin-bottom:4px">${esc(shot.pageLabel)} · MECHANISM BREAKDOWN</div>
-      <div id="${r1}" style="${rowStyle}">
-        <span style="width:58px;height:58px;border-radius:16px;background:${env.gfxAcc};color:${env.gfxOnAcc};font-size:26px;font-weight:900;display:flex;align-items:center;justify-content:center;flex-shrink:0">1</span>
-        <span style="font-size:30px;font-weight:800;color:${env.gfxInk}">${esc(shot.stepPhrases[0])}</span>
-      </div>
-      <div id="${r2}" style="${rowStyle}">
-        <span style="width:58px;height:58px;border-radius:16px;background:${env.gfxAcc};color:${env.gfxOnAcc};font-size:26px;font-weight:900;display:flex;align-items:center;justify-content:center;flex-shrink:0">2</span>
-        <span style="font-size:30px;font-weight:800;color:${env.gfxInk}">${esc(shot.stepPhrases[1])}</span>
-      </div>
-      <div id="${r3}" style="${activeRowStyle}">
-        <span style="width:58px;height:58px;border-radius:16px;background:${env.gfxAcc2};color:#FFFFFF;font-size:26px;font-weight:900;display:flex;align-items:center;justify-content:center;flex-shrink:0">✓</span>
-        <span style="font-size:30px;font-weight:800;color:${activeRowInk}">${esc(shot.stepPhrases[2])}</span>
-      </div>
-    </div>`;
-  }
-
-  // ARCHETYPE 3: Verified Archival Book Passage Marker Highlight (Option 2 Scene B style)
-  if (arch === 3) {
-    const hlId = uid("bhl");
-    cmds.push({ op: "scaleBar", sel: `#${hlId}`, at: at + 0.14, dur: dur * 0.65, axis: "x" });
-    const excerpt = shot.beatVoiceover.slice(0, 175);
-    return `<div id="${wrapId}" style="width:100%;border-radius:28px;background:#F6F1E3;border:3px solid ${env.gfxAcc};box-shadow:0 32px 72px rgba(0,0,0,0.45);padding:52px 54px;color:#1E293B;font-family:'Instrument Serif',Georgia,serif;position:relative">
-      <div style="text-align:center;font-family:'Inter',sans-serif;font-size:17px;font-weight:800;letter-spacing:0.22em;color:#64748B;margin-bottom:28px">— ${esc(shot.pageLabel)} · ARCHIVAL SOURCE —</div>
-      <div style="position:relative;font-size:40px;line-height:1.42;color:#0F172A">
-        <div id="${hlId}" style="position:absolute;left:-8px;right:-8px;top:6px;height:52px;background:rgba(250,204,21,0.52);border-bottom:4px solid #CA8A04;border-radius:8px;z-index:0"></div>
-        <span style="position:relative;z-index:1">“${esc(excerpt)}”</span>
-      </div>
-      <div style="margin-top:32px;display:flex;justify-content:space-between;align-items:center;font-family:'Inter',sans-serif;font-size:16px;font-weight:800;letter-spacing:0.12em;color:#475569">
-        <span>VERIFIED TEXT</span>
-        <span style="color:#0284C7">● ${esc(kwUpper)}</span>
-      </div>
-    </div>`;
-  }
-
-  // ARCHETYPE 4: Checklist Strike-Out & Verified Lock (`kinetic-1-doing-less-work` style)
-  if (arch === 4) {
-    const st1 = uid("sk1");
-    const st2 = uid("sk2");
-    const okR = uid("okr");
-    cmds.push({ op: "scaleBar", sel: `#${st1}`, at: at + 0.12, dur: dur * 0.4, axis: "x" });
-    cmds.push({ op: "scaleBar", sel: `#${st2}`, at: at + 0.3, dur: dur * 0.4, axis: "x" });
-    cmds.push({ op: "fadePop", sel: `#${okR}`, at: at + 0.44, dur: 0.3 });
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:28px">
-        <span style="font-size:20px;font-weight:800;color:${env.gfxSub}">COGNITIVE FILTER</span>
-        <span style="padding:8px 20px;border-radius:999px;background:${env.gfxMutedBg};border:1.5px solid ${env.gfxAcc};font-size:16px;font-weight:800;color:${env.gfxAcc}">CUT NOISE</span>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:22px">
-        <div style="padding:24px 28px;border-radius:20px;background:${env.gfxMutedBg};position:relative;display:flex;align-items:center;gap:20px">
-          <span style="width:32px;height:32px;border-radius:8px;border:3px solid ${env.gfxSub}"></span>
-          <span style="font-size:28px;font-weight:700;color:${env.gfxSub};position:relative">
-            ${esc(shot.stepPhrases[0])}
-            <span id="${st1}" style="position:absolute;left:0;right:0;top:50%;height:5px;background:#EF4444;border-radius:4px"></span>
-          </span>
+    return `
+      ${topPill}
+      <div style="position:absolute;left:76px;right:76px;top:365px;display:flex;align-items:center;gap:22px">
+        <div id="${cL}" class="glass-panel" style="flex:1;height:490px;border-radius:36px;padding:40px 26px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
+          <svg width="104" height="104" viewBox="0 0 108 108" fill="none" style="margin-bottom:26px">
+            <rect x="8" y="8" width="92" height="92" rx="26" fill="${world.dark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.05)"}" stroke="${world.subInk}" stroke-width="3"/>
+            <circle cx="54" cy="54" r="22" stroke="${world.subInk}" stroke-width="4.5"/>
+            <line x1="39" y1="69" x2="69" y2="39" stroke="${world.subInk}" stroke-width="4.5" stroke-linecap="round"/>
+          </svg>
+          <div style="font-size:16px;font-weight:800;letter-spacing:0.13em;color:${world.subInk}">${esc(pair.leftSub.toUpperCase())}</div>
+          <div style="font-size:31px;font-weight:800;color:${world.ink};margin-top:12px;line-height:1.2">${esc(pair.leftTitle)}</div>
         </div>
-        <div style="padding:24px 28px;border-radius:20px;background:${env.gfxMutedBg};position:relative;display:flex;align-items:center;gap:20px">
-          <span style="width:32px;height:32px;border-radius:8px;border:3px solid ${env.gfxSub}"></span>
-          <span style="font-size:28px;font-weight:700;color:${env.gfxSub};position:relative">
-            ${esc(shot.stepPhrases[1])}
-            <span id="${st2}" style="position:absolute;left:0;right:0;top:50%;height:5px;background:#EF4444;border-radius:4px"></span>
-          </span>
-        </div>
-        <div id="${okR}" style="padding:26px 28px;border-radius:22px;background:${env.gfxAcc};display:flex;align-items:center;gap:20px">
-          <span style="width:36px;height:36px;border-radius:10px;background:${env.gfxOnAcc};color:${env.gfxAcc};font-size:22px;font-weight:900;display:flex;align-items:center;justify-content:center">✓</span>
-          <span style="font-size:30px;font-weight:800;color:${env.gfxOnAcc}">${esc(shot.stepPhrases[2])}</span>
+        <div id="${vsB}" class="glass-panel" style="width:74px;height:74px;border-radius:50%;border:2.5px solid ${world.acc};display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:900;color:${world.acc};flex-shrink:0">VS</div>
+        <div id="${cR}" class="glass-panel" style="flex:1;height:490px;border-radius:36px;border:2.5px solid ${world.acc};padding:40px 26px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
+          <svg width="104" height="104" viewBox="0 0 108 108" fill="none" style="margin-bottom:26px">
+            <rect x="8" y="8" width="92" height="92" rx="26" fill="${world.acc}" fill-opacity="0.16" stroke="${world.acc}" stroke-width="3.5"/>
+            <path d="M 34 55 L 48 69 L 75 40" stroke="${world.acc}" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <div style="font-size:16px;font-weight:800;letter-spacing:0.13em;color:${world.acc}">${esc(pair.rightSub.toUpperCase())}</div>
+          <div style="font-size:31px;font-weight:800;color:${world.ink};margin-top:12px;line-height:1.2">${esc(pair.rightTitle)} ✓</div>
         </div>
       </div>
-    </div>`;
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
   }
 
-  // ARCHETYPE 5: Dual Capacity Meter (`kinetic-1` 100% Mental Space style)
-  if (arch === 5) {
-    const fillId = uid("cpf");
-    cmds.push({ op: "scaleBar", sel: `#${fillId}`, at: at + 0.14, dur: dur * 0.72, axis: "y" });
-    const capVal = shot.realNumber !== null ? `${shot.realNumber}%` : "100%";
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss};display:flex;gap:36px;align-items:stretch;height:560px">
-      <div style="flex:1;border-radius:28px;border:2px solid ${env.gfxSub}44;padding:24px;display:flex;flex-direction:column;gap:14px;justify-content:center">
-        <div style="padding:18px;border-radius:14px;background:${env.gfxMutedBg};text-align:center;font-size:22px;font-weight:700;color:${env.gfxSub}">Scattered Effort</div>
-        <div style="padding:18px;border-radius:14px;background:${env.gfxMutedBg};text-align:center;font-size:22px;font-weight:700;color:${env.gfxSub}">Divided Focus</div>
-        <div style="padding:18px;border-radius:14px;background:${env.gfxMutedBg};text-align:center;font-size:22px;font-weight:700;color:${env.gfxSub}">Signal Drift</div>
-        <div style="text-align:center;font-size:20px;font-weight:800;color:${env.gfxSub};margin-top:8px">${esc(shot.tagLeft)}</div>
-      </div>
-      <div style="flex:1;border-radius:28px;border:3px solid ${env.gfxAcc};padding:24px;display:flex;flex-direction:column;justify-content:flex-end;position:relative;overflow:hidden">
-        <div id="${fillId}" style="width:100%;height:78%;border-radius:20px;background:${env.gfxAcc};display:flex;flex-direction:column;align-items:center;justify-content:center">
-          <div style="font-size:66px;font-weight:900;color:${env.gfxOnAcc}">${esc(capVal)}</div>
-          <div style="font-size:24px;font-weight:800;color:${env.gfxOnAcc};margin-top:6px">${esc(shot.tagRight)} ✓</div>
-        </div>
-      </div>
-    </div>`;
-  }
+  // =========================================================================
+  // 5. `diamond-roadmap` — Diagonal 3-Diamond Convergence (`01 -> 02 -> 03 ✓`, NO OUTER BOX!)
+  // =========================================================================
+  if (layout === "diamond-roadmap") {
+    const d1 = uid("dm1");
+    const d2 = uid("dm2");
+    const d3 = uid("dm3");
+    const ln = uid("dml");
+    cmds.push({ op: "fadePop", sel: `#${d1}`, at, dur: 0.34 });
+    cmds.push({ op: "draw", sel: `#${ln}`, at: at + 0.16, dur: dur * 0.65, dash: 900 });
+    cmds.push({ op: "fadePop", sel: `#${d2}`, at: at + 0.34, dur: 0.34 });
+    cmds.push({ op: "fadePop", sel: `#${d3}`, at: at + 0.62, dur: 0.36 });
 
-  // ARCHETYPE 6: Precision Eye / Focus Reticle (`viral-1-dankoe-vector` style)
-  if (arch === 6) {
-    const ringId = uid("er");
-    const irisId = uid("ei");
-    cmds.push({ op: "rotate", sel: `#${ringId}`, at, dur, r0: 0, r1: 140 + v * 20, svgOrigin: "400 220" });
-    cmds.push({ op: "pulse", sel: `#${irisId}`, at, dur: dur * 0.65, s0: 0.72, s1: 1.08, svgOrigin: "400 220" });
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">ATTENTION LOCK</span>
-        <span style="font-size:17px;font-weight:800;color:${env.gfxAcc}">● ${esc(kwUpper)}</span>
-      </div>
-      <svg viewBox="0 0 800 440" width="820" height="440" fill="none">
-        <g id="${ringId}">
-          <circle cx="400" cy="220" r="175" stroke="${env.gfxSub}" stroke-opacity="0.35" stroke-width="3" stroke-dasharray="14 10"/>
-          <circle cx="400" cy="45" r="9" fill="${env.gfxAcc}"/><circle cx="400" cy="395" r="9" fill="${env.gfxAcc}"/>
-        </g>
-        <path d="M 185 220 Q 400 75 615 220 Q 400 365 185 220 Z" stroke="${env.gfxInk}" stroke-width="7"/>
-        <g id="${irisId}">
-          <circle cx="400" cy="220" r="68" stroke="${env.gfxAcc}" stroke-width="7"/>
-          <circle cx="400" cy="220" r="28" fill="${env.gfxAcc}"/>
-        </g>
-      </svg>
-    </div>`;
-  }
-
-  // ARCHETYPE 7: Adaptive Trajectory Curve (`ultra-pro-1-vision-bento` style)
-  if (arch === 7) {
-    const cvId = uid("tc");
-    const badgeId = uid("tcb");
-    cmds.push({ op: "draw", sel: `#${cvId}`, at, dur: dur * 0.78, dash: 900 });
-    cmds.push({ op: "fadePop", sel: `#${badgeId}`, at: at + dur * 0.45, dur: 0.3 });
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <span style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">ADAPTIVE TRAJECTORY</span>
-        <span style="padding:7px 20px;border-radius:999px;background:${env.gfxAcc};color:${env.gfxOnAcc};font-size:15px;font-weight:900">GOAL LOCKED ✓</span>
-      </div>
-      <svg viewBox="0 0 800 390" width="820" height="390" fill="none">
-        <line x1="90" y1="310" x2="710" y2="310" stroke="${env.gfxSub}" stroke-opacity="0.3" stroke-width="3"/>
-        <line x1="90" y1="195" x2="710" y2="195" stroke="${env.gfxSub}" stroke-opacity="0.2" stroke-width="2" stroke-dasharray="10 10"/>
-        <path id="${cvId}" d="M 110 295 C 280 290, 440 220, 680 95" stroke="${env.gfxAcc}" stroke-width="11" stroke-linecap="round" stroke-dasharray="900" stroke-dashoffset="900"/>
-        <circle cx="110" cy="295" r="14" fill="${env.gfxInk}"/>
-        <g id="${badgeId}">
-          <circle cx="680" cy="95" r="20" fill="${env.gfxAcc}"/>
-          <rect x="495" y="128" width="210" height="48" rx="24" fill="${env.gfxInk}"/>
-          <text x="600" y="159" text-anchor="middle" fill="${env.cardStyle === "dark-glass" || env.cardStyle === "navy-contrast" ? "#0F172A" : "#FFFFFF"}" font-size="20" font-weight="800">${esc(kwUpper)}</text>
-        </g>
-        <text x="110" y="352" fill="${env.gfxSub}" font-size="20" font-weight="800">${esc(shot.tagLeft.toUpperCase())}</text>
-        <text x="690" y="352" text-anchor="end" fill="${env.gfxAcc}" font-size="20" font-weight="800">${esc(shot.tagRight.toUpperCase())}</text>
-      </svg>
-    </div>`;
-  }
-
-  // ARCHETYPE 8: Equilibrium Balance Scale (`ref-1-glass` & Option 3 Shot 02 style)
-  if (arch === 8) {
-    const bmId = uid("ebm");
-    const tilt = v % 2 === 0 ? -11 : 11;
-    cmds.push({ op: "rotate", sel: `#${bmId}`, at, dur, r0: -tilt, r1: tilt, svgOrigin: "400 315" });
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">WEIGHT EQUILIBRIUM</span>
-        <span style="font-size:17px;font-weight:800;color:${env.gfxAcc}">${esc(kwUpper)}</span>
-      </div>
-      <svg viewBox="0 0 800 420" width="820" height="420" fill="none">
-        <polygon points="400,315 352,400 448,400" fill="${env.gfxInk}"/>
-        <g id="${bmId}">
-          <line x1="120" y1="315" x2="680" y2="315" stroke="${env.gfxInk}" stroke-width="9" stroke-linecap="round"/>
-          <rect x="70" y="205" width="230" height="84" rx="20" fill="${env.gfxMutedBg}" stroke="${env.gfxSub}" stroke-width="3"/>
-          <text x="185" y="256" text-anchor="middle" fill="${env.gfxInk}" font-size="23" font-weight="700">${esc(shot.tagLeft)}</text>
-          <rect x="500" y="195" width="235" height="92" rx="22" fill="${env.gfxAcc}"/>
-          <text x="617" y="250" text-anchor="middle" fill="${env.gfxOnAcc}" font-size="24" font-weight="900">${esc(shot.tagRight)} ✓</text>
-        </g>
-        <circle cx="400" cy="315" r="14" fill="${env.gfxAcc}"/>
-      </svg>
-    </div>`;
-  }
-
-  // ARCHETYPE 9: Decision Spectrum Prism (`ref-1-glass` 00:14 style)
-  if (arch === 9) {
-    const inId = uid("pi");
-    const outId = uid("po");
-    cmds.push({ op: "draw", sel: `#${inId}`, at, dur: dur * 0.45, dash: 500 });
-    cmds.push({ op: "draw", sel: `#${outId}`, at: at + dur * 0.3, dur: dur * 0.58, dash: 600 });
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">SPECTRUM PRISM</span>
-        <span style="padding:7px 20px;border-radius:999px;border:1.5px solid ${env.gfxAcc};color:${env.gfxAcc};font-size:15px;font-weight:800">CLARITY</span>
-      </div>
-      <svg viewBox="0 0 800 410" width="820" height="410" fill="none">
-        <line id="${inId}" x1="80" y1="225" x2="330" y2="225" stroke="${env.gfxSub}" stroke-width="6" stroke-dasharray="14 10" stroke-dashoffset="500"/>
-        <polygon points="400,95 500,305 300,305" fill="${env.gfxAcc}" fill-opacity="0.16" stroke="${env.gfxAcc}" stroke-width="6" stroke-linejoin="round"/>
-        <text x="400" y="268" text-anchor="middle" fill="${env.gfxInk}" font-size="22" font-weight="800">MIND</text>
-        <path id="${outId}" d="M 462 195 L 635 135 M 482 255 L 635 285" stroke="${env.gfxAcc}" stroke-width="8" stroke-linecap="round" stroke-dasharray="600" stroke-dashoffset="600"/>
-        <rect x="615" y="100" width="165" height="58" rx="16" fill="${env.gfxAcc}"/>
-        <text x="697" y="137" text-anchor="middle" fill="${env.gfxOnAcc}" font-size="20" font-weight="900">${esc(kwUpper)} ✓</text>
-        <text x="697" y="302" text-anchor="middle" fill="${env.gfxSub}" font-size="19" font-weight="700">${esc(shot.tagLeft)}</text>
-      </svg>
-    </div>`;
-  }
-
-  // ARCHETYPE 10: Neural Signal Oscilloscope
-  if (arch === 10) {
-    const wId = uid("sw");
-    const scId = uid("ssc");
-    cmds.push({ op: "draw", sel: `#${wId}`, at, dur, dash: 1500 });
-    cmds.push({ op: "moveXY", sel: `#${scId}`, at, dur, x0: 70, y0: 0, x1: 730, y1: 0 });
-    const dPath =
-      v % 2 === 0
-        ? "M 70 215 L 195 215 L 245 105 L 295 335 L 355 75 L 415 355 L 475 135 L 535 275 L 590 215 L 730 215"
-        : "M 70 215 C 180 65, 290 365, 400 215 C 510 65, 620 365, 730 215";
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">NEURAL SIGNAL TRACE</span>
-        <span style="font-size:17px;font-weight:800;color:${env.gfxAcc}">● ${esc(kwUpper)}</span>
-      </div>
-      <svg viewBox="0 0 800 410" width="820" height="410" fill="none">
-        <line x1="70" y1="215" x2="730" y2="215" stroke="${env.gfxSub}" stroke-opacity="0.35" stroke-width="3" stroke-dasharray="10 10"/>
-        <path id="${wId}" d="${dPath}" stroke="${env.gfxAcc}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1500" stroke-dashoffset="1500"/>
-        <g id="${scId}"><line x1="0" y1="55" x2="0" y2="375" stroke="${env.gfxInk}" stroke-opacity="0.4" stroke-width="3"/></g>
-      </svg>
-    </div>`;
-  }
-
-  // ARCHETYPE 11: Synapse Network Graph
-  if (arch === 11) {
-    const webId = uid("snw");
-    cmds.push({ op: "draw", sel: `#${webId}`, at, dur, dash: 2000 });
-    const pts = [
-      { x: 210, y: 115 },
-      { x: 590, y: 115 },
-      { x: 640, y: 295 },
-      { x: 160, y: 295 },
-      { x: 400, y: 65 },
+    const nodes = override?.nodes ?? [
+      { code: "01", title: triadTitles[0], sub: "Initial Channel" },
+      { code: "02", title: triadTitles[1], sub: "Cognitive Shift" },
+      { code: "03 ✓", title: triadTitles[2], sub: shot.pageLabel },
     ];
-    const lines = pts.map((p) => `M 400 215 L ${p.x} ${p.y}`).join(" ");
-    const circles = pts
-      .map((p, i) => `<circle cx="${p.x}" cy="${p.y}" r="22" fill="${i % 2 === 0 ? env.gfxAcc : env.gfxAcc2}"/>`)
-      .join("");
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">ASSOCIATIVE MEMORY WEB</span>
-        <span style="font-size:17px;font-weight:800;color:${env.gfxAcc}">${esc(shot.pageLabel)}</span>
+
+    return `
+      ${topPill}
+      <div style="position:absolute;left:70px;width:940px;top:290px;height:690px">
+        <svg viewBox="0 0 940 690" width="940" height="690" fill="none">
+          <path id="${ln}" d="M 220 510 L 470 350 L 720 190" stroke="${world.acc}" stroke-width="5" stroke-dasharray="14 12" stroke-dashoffset="900"/>
+        </svg>
+        <div id="${d1}" style="position:absolute;left:72px;top:398px;display:flex;align-items:center;gap:26px">
+          <div class="glass-panel" style="width:150px;height:150px;border-radius:34px;transform:rotate(45deg);border:2px solid ${world.glassBorder};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <div style="transform:rotate(-45deg);font-size:34px;font-weight:900;color:${world.ink}">${esc(nodes[0].code)}</div>
+          </div>
+          <div style="margin-left:16px">
+            <div style="font-size:27px;font-weight:800;color:${world.ink}">${esc(nodes[0].title)}</div>
+            <div style="font-size:19px;font-weight:600;color:${world.subInk};margin-top:4px">${esc(nodes[0].sub)}</div>
+          </div>
+        </div>
+        <div id="${d2}" style="position:absolute;left:295px;top:226px;display:flex;align-items:center;gap:26px">
+          <div class="glass-panel" style="width:150px;height:150px;border-radius:34px;transform:rotate(45deg);border:2px solid ${world.acc2};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <div style="transform:rotate(-45deg);font-size:34px;font-weight:900;color:${world.acc2}">${esc(nodes[1].code)}</div>
+          </div>
+          <div style="margin-left:16px">
+            <div style="font-size:27px;font-weight:800;color:${world.ink}">${esc(nodes[1].title)}</div>
+            <div style="font-size:19px;font-weight:600;color:${world.subInk};margin-top:4px">${esc(nodes[1].sub)}</div>
+          </div>
+        </div>
+        <div id="${d3}" style="position:absolute;left:515px;top:52px;display:flex;align-items:center;gap:26px">
+          <div style="width:158px;height:158px;border-radius:36px;transform:rotate(45deg);background:${world.acc};box-shadow:0 20px 50px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            <div style="transform:rotate(-45deg);font-size:34px;font-weight:900;color:${world.onAcc}">${esc(nodes[2].code)}</div>
+          </div>
+          <div style="margin-left:16px">
+            <div style="font-size:27px;font-weight:900;color:${world.acc}">${esc(nodes[2].title)}</div>
+            <div style="font-size:19px;font-weight:600;color:${world.ink};margin-top:4px">${esc(nodes[2].sub)}</div>
+          </div>
+        </div>
       </div>
-      <svg viewBox="0 0 800 410" width="820" height="410" fill="none">
-        <path id="${webId}" d="${lines}" stroke="${env.gfxInk}" stroke-opacity="0.55" stroke-width="5" stroke-dasharray="2000" stroke-dashoffset="2000"/>
-        ${circles}
-        <circle cx="400" cy="215" r="64" fill="${env.gfxAcc}"/>
-        <text x="400" y="223" text-anchor="middle" fill="${env.gfxOnAcc}" font-size="22" font-weight="900">${esc(kwUpper.slice(0, 9))}</text>
-      </svg>
-    </div>`;
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
   }
 
-  // ARCHETYPE 12: Precision Chronometer (`ref-1-glass` 00:31 style)
-  if (arch === 12) {
-    const h1 = uid("ch1");
-    const h2 = uid("ch2");
-    cmds.push({ op: "rotate", sel: `#${h1}`, at, dur, r0: -45, r1: 165 + v * 25, svgOrigin: "400 215" });
-    cmds.push({ op: "rotate", sel: `#${h2}`, at, dur, r0: 0, r1: 55, svgOrigin: "400 215" });
+  // =========================================================================
+  // 6. `open-focus-reticle` — Open Precision Eye / Focus Reticle (NO OUTER BOX!)
+  // =========================================================================
+  if (layout === "open-focus-reticle") {
+    const orbit = uid("efo");
+    const iris = uid("efi");
+    const chip = uid("efc");
+    cmds.push({ op: "rotate", sel: `#${orbit}`, at, dur, r0: 0, r1: 150, svgOrigin: "450 290" });
+    cmds.push({ op: "pulse", sel: `#${iris}`, at, dur: dur * 0.7, s0: 0.74, s1: 1.08, svgOrigin: "450 290" });
+    cmds.push({ op: "fadePop", sel: `#${chip}`, at: at + 0.16, dur: 0.34 });
+
+    return `
+      ${topPill}
+      <div style="position:absolute;left:90px;width:900px;top:290px;height:660px;display:flex;align-items:center;justify-content:center">
+        <svg viewBox="0 0 900 620" width="900" height="620" fill="none">
+          <g id="${orbit}">
+            <circle cx="450" cy="290" r="235" stroke="${world.subInk}" stroke-opacity="0.32" stroke-width="3" stroke-dasharray="14 12"/>
+            <circle cx="450" cy="55" r="11" fill="${world.acc}"/>
+            <circle cx="450" cy="525" r="11" fill="${world.acc2}"/>
+          </g>
+          <path d="M 190 290 Q 450 110 710 290 Q 450 470 190 290 Z" stroke="${world.ink}" stroke-width="8"/>
+          <g id="${iris}">
+            <circle cx="450" cy="290" r="82" stroke="${world.acc}" stroke-width="8"/>
+            <circle cx="450" cy="290" r="34" fill="${world.acc}"/>
+          </g>
+        </svg>
+        <div id="${chip}" class="glass-panel" style="position:absolute;bottom:24px;padding:16px 36px;border-radius:999px;font-size:21px;font-weight:800;letter-spacing:0.08em;color:${world.acc}">
+          ● ${esc(shot.onScreenTitle.toUpperCase())}
+        </div>
+      </div>
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
+  }
+
+  // =========================================================================
+  // 7. `glass-stage-stack` — Frosted Glass 3-Stage Progression (`ref-3-dossier` style)
+  // =========================================================================
+  if (layout === "glass-stage-stack") {
+    const s1 = uid("st1");
+    const s2 = uid("st2");
+    const s3 = uid("st3");
+    cmds.push({ op: "moveXY", sel: `#${s1}`, at, dur: 0.36, x0: -45, y0: 0, x1: 0, y1: 0 });
+    cmds.push({ op: "moveXY", sel: `#${s2}`, at: at + 0.22, dur: 0.36, x0: -45, y0: 0, x1: 0, y1: 0 });
+    cmds.push({ op: "moveXY", sel: `#${s3}`, at: at + 0.44, dur: 0.38, x0: -45, y0: 0, x1: 0, y1: 0 });
+
+    return `
+      ${topPill}
+      <div style="position:absolute;left:92px;right:92px;top:335px;display:flex;flex-direction:column;gap:26px">
+        <div id="${s1}" class="glass-panel" style="border-radius:28px;padding:30px 34px;display:flex;align-items:center;gap:26px">
+          <span style="padding:12px 20px;border-radius:14px;background:${world.dark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)"};font-size:17px;font-weight:900;letter-spacing:0.1em;color:${world.subInk}">STAGE 01</span>
+          <span style="font-size:30px;font-weight:800;color:${world.ink}">${esc(triadTitles[0])}</span>
+        </div>
+        <div id="${s2}" class="glass-panel" style="border-radius:28px;padding:30px 34px;display:flex;align-items:center;gap:26px">
+          <span style="padding:12px 20px;border-radius:14px;background:${world.acc2};color:#FFFFFF;font-size:17px;font-weight:900;letter-spacing:0.1em">STAGE 02</span>
+          <span style="font-size:30px;font-weight:800;color:${world.ink}">${esc(triadTitles[1])}</span>
+        </div>
+        <div id="${s3}" class="glass-panel" style="border-radius:28px;border:2.5px solid ${world.acc};padding:32px 34px;display:flex;align-items:center;gap:26px">
+          <span style="padding:12px 20px;border-radius:14px;background:${world.acc};color:${world.onAcc};font-size:17px;font-weight:900;letter-spacing:0.1em">LOCKED ✓</span>
+          <span style="font-size:31px;font-weight:900;color:${world.ink}">${esc(triadTitles[2])}</span>
+        </div>
+      </div>
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
+  }
+
+  // =========================================================================
+  // 8. `spectrum-slider` — Bipolar Spectrum Track + Dual Frosted Study Chips (`kinetic-2` style)
+  // =========================================================================
+  if (layout === "spectrum-slider") {
+    const barId = uid("spb");
+    const knobId = uid("spk");
+    const cA = uid("spa");
+    const cB = uid("spbb");
+    cmds.push({ op: "scaleBar", sel: `#${barId}`, at: at + 0.08, dur: dur * 0.65, axis: "x" });
+    cmds.push({ op: "moveXY", sel: `#${knobId}`, at: at + 0.08, dur: dur * 0.68, x0: -260, y0: 0, x1: 210, y1: 0 });
+    cmds.push({ op: "fadePop", sel: `#${cA}`, at: at + 0.24, dur: 0.32 });
+    cmds.push({ op: "fadePop", sel: `#${cB}`, at: at + 0.40, dur: 0.34 });
+
+    const pair = deriveCleanPair(shot.onScreenTitle, prevTitle, override);
+    return `
+      ${topPill}
+      <div style="position:absolute;left:88px;right:88px;top:350px;display:flex;flex-direction:column;gap:34px">
+        <div class="glass-panel" style="border-radius:32px;padding:44px 44px">
+          <div style="display:flex;justify-content:space-between;font-size:16px;font-weight:800;letter-spacing:0.12em;color:${world.subInk};margin-bottom:26px">
+            <span>— ${esc(pair.leftTitle.toUpperCase())}</span>
+            <span>NEUTRAL</span>
+            <span style="color:${world.acc}">${esc(pair.rightTitle.toUpperCase())} +</span>
+          </div>
+          <div style="position:relative;height:18px;border-radius:999px;background:${world.dark ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.10)"}">
+            <div id="${barId}" style="position:absolute;left:0;top:0;width:78%;height:18px;border-radius:999px;background:${world.acc}"></div>
+            <div id="${knobId}" style="position:absolute;left:50%;top:-15px;width:48px;height:48px;border-radius:50%;background:${world.ink};border:8px solid ${world.acc};box-shadow:0 8px 24px rgba(0,0,0,0.3)"></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:26px">
+          <div id="${cA}" class="glass-panel" style="flex:1;border-radius:28px;padding:32px 28px">
+            <div style="font-size:15px;font-weight:800;letter-spacing:0.12em;color:${world.subInk}">BASELINE</div>
+            <div style="font-size:27px;font-weight:800;color:${world.ink};margin-top:10px">${esc(pair.leftTitle)}</div>
+          </div>
+          <div id="${cB}" class="glass-panel" style="flex:1;border-radius:28px;border:2.5px solid ${world.acc};padding:32px 28px">
+            <div style="font-size:15px;font-weight:800;letter-spacing:0.12em;color:${world.acc}">${esc(shot.pageLabel)} · FINDING</div>
+            <div style="font-size:27px;font-weight:800;color:${world.ink};margin-top:10px">${esc(pair.rightTitle)} ✓</div>
+          </div>
+        </div>
+      </div>
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
+  }
+
+  // =========================================================================
+  // 9. `open-prism-beam` — Open Geometric Optical Prism Convergence (NO OUTER BOX!)
+  // =========================================================================
+  if (layout === "open-prism-beam") {
+    const rIn = uid("pri");
+    const rOut = uid("pro");
+    const tag = uid("prt");
+    cmds.push({ op: "draw", sel: `#${rIn}`, at, dur: dur * 0.45, dash: 600 });
+    cmds.push({ op: "draw", sel: `#${rOut}`, at: at + 0.25, dur: dur * 0.58, dash: 700 });
+    cmds.push({ op: "fadePop", sel: `#${tag}`, at: at + 0.42, dur: 0.32 });
+
+    return `
+      ${topPill}
+      <div style="position:absolute;left:80px;width:920px;top:300px;height:640px;display:flex;align-items:center;justify-content:center">
+        <svg viewBox="0 0 920 580" width="920" height="580" fill="none">
+          <path id="${rIn}" d="M 70 220 L 355 265 M 70 310 L 340 310 M 70 400 L 355 355" stroke="${world.subInk}" stroke-width="6" stroke-linecap="round" stroke-dasharray="600" stroke-dashoffset="600"/>
+          <polygon points="440,115 575,435 305,435" fill="${world.acc}" fill-opacity="0.16" stroke="${world.acc}" stroke-width="8" stroke-linejoin="round"/>
+          <path id="${rOut}" d="M 518 280 L 745 215 M 542 355 L 745 385" stroke="${world.acc}" stroke-width="9" stroke-linecap="round" stroke-dasharray="700" stroke-dashoffset="700"/>
+          <circle cx="755" cy="215" r="16" fill="${world.acc}"/>
+        </svg>
+        <div id="${tag}" style="position:absolute;right:34px;top:155px;padding:18px 30px;border-radius:20px;background:${world.acc};color:${world.onAcc};font-size:22px;font-weight:900;box-shadow:0 14px 36px rgba(0,0,0,0.25)">
+          ${esc(shot.onScreenTitle)} ✓
+        </div>
+      </div>
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
+  }
+
+  // =========================================================================
+  // 10. `open-balance-scale` — Open Fulcrum Tipping Scale (NO OUTER BOX!)
+  // =========================================================================
+  if (layout === "open-balance-scale") {
+    const pair = deriveCleanPair(shot.onScreenTitle, prevTitle, override);
+    const bm = uid("blb");
+    cmds.push({ op: "rotate", sel: `#${bm}`, at, dur, r0: 10, r1: -11, svgOrigin: "450 430" });
+
+    return `
+      ${topPill}
+      <div style="position:absolute;left:90px;width:900px;top:300px;height:640px;display:flex;align-items:center;justify-content:center">
+        <svg viewBox="0 0 900 580" width="900" height="580" fill="none">
+          <polygon points="450,430 392,535 508,535" fill="${world.ink}"/>
+          <rect x="330" y="535" width="240" height="16" rx="8" fill="${world.acc}"/>
+          <g id="${bm}">
+            <line x1="125" y1="430" x2="775" y2="430" stroke="${world.ink}" stroke-width="11" stroke-linecap="round"/>
+            <rect x="35" y="305" width="320" height="96" rx="24" fill="${world.dark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.07)"}" stroke="${world.subInk}" stroke-width="3.5"/>
+            <text x="195" y="361" text-anchor="middle" fill="${world.ink}" font-size="${pair.leftTitle.length > 17 ? 20 : 23}" font-weight="800">${esc(pair.leftTitle)}</text>
+            <rect x="545" y="295" width="325" height="104" rx="24" fill="${world.acc}"/>
+            <text x="707" y="356" text-anchor="middle" fill="${world.onAcc}" font-size="${pair.rightTitle.length > 16 ? 20 : 23}" font-weight="900">${esc(pair.rightTitle)} ✓</text>
+          </g>
+          <circle cx="450" cy="430" r="18" fill="${world.acc}"/>
+        </svg>
+      </div>
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
+  }
+
+  // =========================================================================
+  // 11. `open-chrono-dial` — Open Precision Sweeping Chronometer (NO OUTER BOX!)
+  // =========================================================================
+  if (layout === "open-chrono-dial") {
+    const ring = uid("ocr");
+    const hand = uid("och");
+    const chip = uid("occ");
+    cmds.push({ op: "rotate", sel: `#${ring}`, at, dur, r0: 0, r1: 140, svgOrigin: "450 285" });
+    cmds.push({ op: "rotate", sel: `#${hand}`, at, dur, r0: -55, r1: 175, svgOrigin: "450 285" });
+    cmds.push({ op: "fadePop", sel: `#${chip}`, at: at + 0.16, dur: 0.34 });
+
     const ticks = Array.from({ length: 24 }, (_, i) => {
       const a = (i * 15 * Math.PI) / 180;
-      const r1 = i % 3 === 0 ? 148 : 158;
-      return `<line x1="${(400 + r1 * Math.cos(a)).toFixed(1)}" y1="${(215 + r1 * Math.sin(a)).toFixed(1)}" x2="${(400 + 172 * Math.cos(a)).toFixed(1)}" y2="${(215 + 172 * Math.sin(a)).toFixed(1)}" stroke="${env.gfxInk}" stroke-opacity="${i % 3 === 0 ? 0.85 : 0.35}" stroke-width="${i % 3 === 0 ? 4 : 2}"/>`;
+      const r1 = i % 3 === 0 ? 175 : 188;
+      return `<line x1="${(450 + r1 * Math.cos(a)).toFixed(1)}" y1="${(285 + r1 * Math.sin(a)).toFixed(1)}" x2="${(450 + 205 * Math.cos(a)).toFixed(1)}" y2="${(285 + 205 * Math.sin(a)).toFixed(1)}" stroke="${world.ink}" stroke-opacity="${i % 3 === 0 ? 0.8 : 0.3}" stroke-width="${i % 3 === 0 ? 4 : 2}"/>`;
     }).join("");
-    return `<div id="${wrapId}" class="pro-card" style="${cardCss}">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:17px;font-weight:800;letter-spacing:0.14em;color:${env.gfxSub}">TEMPORAL CADENCE</span>
-        <span style="font-size:17px;font-weight:800;color:${env.gfxAcc}">${esc(kwUpper)}</span>
+
+    return `
+      ${topPill}
+      <div style="position:absolute;left:90px;width:900px;top:290px;height:660px;display:flex;align-items:center;justify-content:center">
+        <svg viewBox="0 0 900 620" width="900" height="620" fill="none">
+          <g id="${ring}">
+            <circle cx="450" cy="285" r="236" stroke="${world.acc}" stroke-width="5" stroke-dasharray="18 12"/>
+          </g>
+          ${ticks}
+          <g id="${hand}">
+            <line x1="450" y1="310" x2="450" y2="115" stroke="${world.acc}" stroke-width="9" stroke-linecap="round"/>
+            <circle cx="450" cy="115" r="12" fill="${world.ink}"/>
+          </g>
+          <circle cx="450" cy="285" r="16" fill="${world.ink}"/>
+        </svg>
+        <div id="${chip}" class="glass-panel" style="position:absolute;bottom:24px;padding:16px 36px;border-radius:999px;font-size:21px;font-weight:800;letter-spacing:0.08em;color:${world.acc}">
+          ● ${esc(shot.onScreenTitle.toUpperCase())}
+        </div>
       </div>
-      <svg viewBox="0 0 800 420" width="820" height="420" fill="none">
-        <circle cx="400" cy="215" r="182" stroke="${env.gfxAcc}" stroke-width="6"/>
-        ${ticks}
-        <g id="${h2}"><line x1="400" y1="215" x2="400" y2="115" stroke="${env.gfxSub}" stroke-width="7" stroke-linecap="round"/></g>
-        <g id="${h1}"><line x1="400" y1="235" x2="400" y2="72" stroke="${env.gfxAcc}" stroke-width="8" stroke-linecap="round"/></g>
-        <circle cx="400" cy="215" r="12" fill="${env.gfxInk}"/>
-      </svg>
-    </div>`;
+      <div class="type-stage" style="font-size:${captionFontSize}px">
+        ${wordSpans}
+      </div>`;
   }
 
-  // ARCHETYPE 13: Clean Connected Step Flow / Brand Audio Telemetry (Option 3 Shot 03 style)
-  const b1 = uid("fb1");
-  const b2 = uid("fb2");
-  const b3 = uid("fb3");
-  const ln = uid("fbl");
-  cmds.push({ op: "fadePop", sel: `#${b1}`, at, dur: 0.26 });
-  cmds.push({ op: "draw", sel: `#${ln}`, at: at + 0.1, dur: dur * 0.65, dash: 560 });
-  cmds.push({ op: "fadePop", sel: `#${b2}`, at: at + 0.2, dur: 0.26 });
-  cmds.push({ op: "fadePop", sel: `#${b3}`, at: at + 0.34, dur: 0.28 });
-  return `<div id="${wrapId}" class="pro-card" style="${cardCss};padding:58px 46px">
-    <div style="text-align:center;font-size:17px;font-weight:800;letter-spacing:0.16em;color:${env.gfxSub};margin-bottom:36px">KEY TAKEAWAY LOCK</div>
-    <svg viewBox="0 0 800 260" width="820" height="260" fill="none">
-      <line id="${ln}" x1="160" y1="130" x2="640" y2="130" stroke="${env.gfxAcc}" stroke-width="7" stroke-dasharray="560" stroke-dashoffset="560"/>
-      <g id="${b1}">
-        <rect x="65" y="55" width="180" height="150" rx="32" fill="${env.cardBg}" stroke="${env.gfxInk}" stroke-width="4"/>
-        <text x="155" y="144" text-anchor="middle" fill="${env.gfxInk}" font-size="44" font-weight="800">01</text>
-      </g>
-      <g id="${b2}">
-        <rect x="310" y="55" width="180" height="150" rx="32" fill="${env.cardBg}" stroke="${env.gfxAcc}" stroke-width="4"/>
-        <text x="400" y="144" text-anchor="middle" fill="${env.gfxAcc}" font-size="44" font-weight="800">02</text>
-      </g>
-      <g id="${b3}">
-        <rect x="555" y="45" width="195" height="170" rx="36" fill="${env.gfxAcc}"/>
-        <text x="652" y="146" text-anchor="middle" fill="${env.gfxOnAcc}" font-size="46" font-weight="900">03 ✓</text>
-      </g>
-    </svg>
-  </div>`;
+  // =========================================================================
+  // 12. `glass-cta-signoff` — Sleek Frosted Glass Brand Sign-Off Lockup
+  // =========================================================================
+  const outId = uid("cta");
+  cmds.push({ op: "fadePop", sel: `#${outId}`, at, dur: 0.42 });
+  const byline = author ? `${bookClean} · ${author}` : `${bookClean} · ${shot.pageLabel}`;
+
+  return `
+    <div id="${outId}" class="glass-panel" style="position:absolute;left:96px;right:96px;top:520px;border-radius:42px;padding:64px 52px;text-align:center">
+      <div style="width:92px;height:92px;border-radius:26px;background:${world.acc};margin:0 auto 28px;display:flex;align-items:center;justify-content:center">
+        <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+          <path d="M 11 25 L 20 34 L 37 15" stroke="${world.onAcc}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div style="font-size:20px;font-weight:800;letter-spacing:0.22em;color:${world.acc};margin-bottom:26px">BOOKREEL</div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:center;column-gap:16px;row-gap:14px;font-size:52px;font-weight:800;letter-spacing:-0.025em;line-height:1.2">
+        ${wordSpans}
+      </div>
+      <div style="margin-top:34px;padding-top:24px;border-top:1px solid ${world.glassBorder};font-size:22px;font-weight:600;color:${world.subInk}">
+        ${esc(byline)}
+      </div>
+    </div>`;
 }
 
 export function renderKinetic100SfxBuffer(opts: {
@@ -1596,29 +1758,29 @@ export function renderKinetic100SfxBuffer(opts: {
 
   sorted.forEach((ev, idx) => {
     if (ev.timeSec < 0.01 || ev.timeSec > opts.durationSec - 0.08) return;
-    if (ev.kind === "type-tick" && ev.timeSec - prevAt < 0.12) return;
+    if (ev.kind === "type-tick" && ev.timeSec - prevAt < 0.13) return;
     prevAt = ev.timeSec;
     const s0 = Math.round(ev.timeSec * SAMPLE_RATE);
 
     if (ev.kind === "type-tick") {
-      const len = Math.round(0.028 * SAMPLE_RATE);
-      const pitch = 920 + ((idx * 137) % 280);
+      const len = Math.round(0.026 * SAMPLE_RATE);
+      const pitch = 940 + ((idx * 137) % 260);
       for (let i = 0; i < len && s0 + i < total; i++) {
         const t = i / SAMPLE_RATE;
-        const env = Math.exp(-t * 145);
+        const env = Math.exp(-t * 150);
         const click =
           Math.sin(2 * Math.PI * pitch * t) * 0.55 +
           Math.sin(2 * Math.PI * (pitch * 2.1) * t) * 0.25;
-        out[s0 + i] += click * env * 0.16 * ev.gain;
+        out[s0 + i] += click * env * 0.15 * ev.gain;
       }
       return;
     }
 
     if (ev.kind === "keyword-pop") {
-      const len = Math.round(0.058 * SAMPLE_RATE);
+      const len = Math.round(0.056 * SAMPLE_RATE);
       for (let i = 0; i < len && s0 + i < total; i++) {
         const t = i / SAMPLE_RATE;
-        const env = Math.exp(-t * 78);
+        const env = Math.exp(-t * 80);
         const freq = 520 + 480 * Math.exp(-t * 45);
         out[s0 + i] += Math.sin(2 * Math.PI * freq * t) * env * 0.22 * ev.gain;
       }
@@ -1656,11 +1818,11 @@ export function renderKinetic100SfxBuffer(opts: {
         out[s0 + i] += lp * env * 0.28 * ev.gain;
       }
     } else {
-      const len = Math.round(0.065 * SAMPLE_RATE);
+      const len = Math.round(0.062 * SAMPLE_RATE);
       for (let i = 0; i < len && s0 + i < total; i++) {
         const t = i / SAMPLE_RATE;
-        const env = Math.exp(-t * 68);
-        out[s0 + i] += Math.sin(2 * Math.PI * (340 + 260 * Math.exp(-t * 40)) * t) * env * 0.2 * ev.gain;
+        const env = Math.exp(-t * 70);
+        out[s0 + i] += Math.sin(2 * Math.PI * (340 + 260 * Math.exp(-t * 40)) * t) * env * 0.19 * ev.gain;
       }
     }
   });

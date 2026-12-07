@@ -6,6 +6,7 @@ import { zonedInstant } from "../src/lib/schedule/reference-time";
 import {
   reelScheduleTarget,
   dateMatches,
+  parseCalendarMonthYear,
   enableScheduleContent,
   setReelDate,
   setReelTime,
@@ -40,6 +41,84 @@ test("date selection ignores notification counts outside the displayed month", a
     await assert.rejects(setReelDate(p,reelScheduleTarget(zonedInstant('2026-12-09','23:02','Asia/Kolkata'),'Asia/Kolkata'),quiet),/displayed calendar/);
     assert.equal(await p.locator('#date').innerText(),'Mon, 9 Nov 2026');
   } finally {await p.close();}
+});
+
+test("parseCalendarMonthYear parses full and short month headers", () => {
+  assert.deepEqual(parseCalendarMonthYear("November 2026"), { month: 11, year: 2026, label: "November 2026" });
+  assert.deepEqual(parseCalendarMonthYear("  December 2026 "), { month: 12, year: 2026, label: "December 2026" });
+  assert.deepEqual(parseCalendarMonthYear("Oct 2026"), { month: 10, year: 2026, label: "Oct 2026" });
+  assert.equal(parseCalendarMonthYear("Sun Mon Tue"), null);
+});
+
+test("calendar picker clicks right-side next-month and left-side prev-month SVG chevrons to reach target month", async () => {
+  const p = await browser.newPage();
+  try {
+    // Mirrors Instagram's exact live popover from Screenshot 2:
+    // Header row has left SVG chevron (no text/aria-label), centered "November 2026", right SVG chevron (no text/aria-label).
+    await p.setContent(`
+      <style>
+        .popover { width: 320px; padding: 16px; border-radius: 20px; font-family: sans-serif; }
+        .hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .nav { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .wk { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 12px; margin-bottom: 8px; }
+        .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+        .day { height: 32px; border: 0; background: transparent; cursor: pointer; }
+        .day[disabled] { color: #aaa; cursor: default; }
+      </style>
+      <div role="dialog">
+        <button id="date">Mon, 30 Nov 2026</button>
+        <div id="calendar" class="popover" hidden>
+          <div class="hdr">
+            <div role="button" id="prevBtn" class="nav"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></div>
+            <span id="monthLabel">November 2026</span>
+            <div role="button" id="nextBtn" class="nav"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+          </div>
+          <div class="wk"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+          <div id="daysGrid" class="grid"></div>
+        </div>
+      </div>
+      <script>
+        const names = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+        const shorts = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+        let curYear = 2026, curMonth = 11; // Starts on November 2026
+        function renderCal() {
+          document.getElementById("monthLabel").textContent = names[curMonth - 1] + " " + curYear;
+          const total = new Date(curYear, curMonth, 0).getDate();
+          const grid = document.getElementById("daysGrid");
+          grid.innerHTML = "";
+          for (let d = 1; d <= total; d++) {
+            const b = document.createElement("button");
+            b.className = "day";
+            b.textContent = String(d);
+            if (curYear === 2026 && curMonth === 11 && d < 30) b.disabled = true;
+            b.onclick = () => {
+              document.getElementById("date").textContent = "Tue, " + d + " " + shorts[curMonth - 1] + " " + curYear;
+              document.getElementById("calendar").hidden = true;
+            };
+            grid.appendChild(b);
+          }
+        }
+        renderCal();
+        document.getElementById("date").onclick = () => { document.getElementById("calendar").hidden = false; renderCal(); };
+        document.getElementById("nextBtn").onclick = () => { curMonth++; if (curMonth > 12) { curMonth = 1; curYear++; } renderCal(); };
+        document.getElementById("prevBtn").onclick = () => { curMonth--; if (curMonth < 1) { curMonth = 12; curYear--; } renderCal(); };
+      </script>
+    `);
+
+    // 1. Forward 1 month: Nov 2026 -> Dec 2026 (1 Dec 2026)
+    await setReelDate(p, reelScheduleTarget(zonedInstant("2026-12-01", "05:42", "Asia/Kolkata"), "Asia/Kolkata"), quiet);
+    assert.equal(await p.locator("#date").innerText(), "Tue, 1 Dec 2026");
+
+    // 2. Forward across year boundary: Dec 2026 -> Jan 2027 (14 Jan 2027)
+    await setReelDate(p, reelScheduleTarget(zonedInstant("2027-01-14", "13:50", "Asia/Kolkata"), "Asia/Kolkata"), quiet);
+    assert.equal(await p.locator("#date").innerText(), "Tue, 14 Jan 2027");
+
+    // 3. Backward 3 months: Jan 2027 -> Oct 2026 (1 Oct 2026)
+    await setReelDate(p, reelScheduleTarget(zonedInstant("2026-10-01", "22:07", "Asia/Kolkata"), "Asia/Kolkata"), quiet);
+    assert.equal(await p.locator("#date").innerText(), "Tue, 1 Oct 2026");
+  } finally {
+    await p.close();
+  }
 });
 
 test("24-hour controls never use Minutes as AM/PM and reach the final Schedule action", async () => {

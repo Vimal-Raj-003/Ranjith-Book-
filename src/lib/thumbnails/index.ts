@@ -6,6 +6,7 @@ import { ASPECTS, VARIANTS, type ThumbFocus, type ThumbPage, type ThumbSpec } fr
 import { clean, stripEmoji } from "./text";
 import { thumbPalette } from "./palette";
 import { FIT_SCRIPT, buildThumbHtml, normaliseFocus, type Box, type Photo, type ThumbCopy } from "./render";
+import { buildKineticThumbHtml } from "./kinetic-poster";
 
 export type { ThumbSpec, ThumbFocus, ThumbPage } from "./types";
 export { THUMB_KEYS, THUMBS_ROOT, thumbsDir } from "./types";
@@ -13,6 +14,7 @@ export { parseThumbnails, serializeThumbnails, selectThumb, isThumbKey } from ".
 export { escapeHtml, headlineText, paintKeywords, trimWords } from "./text";
 export { thumbPalette, contrast, type ThumbPalette } from "./palette";
 export { normaliseFocus, computeCrop, buildThumbHtml } from "./render";
+export { buildKineticThumbHtml } from "./kinetic-poster";
 
 /**
  * JPEG quality, tried in order until a poster fits `MAX_BYTES`.
@@ -102,6 +104,14 @@ export async function generateThumbnails(opts: {
    */
   theme?: string | null;
   /**
+   * Approved 5-model kinetic model id (`kinetic-emerald` .. `kinetic-obsidian`).
+   * When present, renders Studio Kinetic posters (`buildKineticThumbHtml`);
+   * when absent, preserves legacy `buildThumbHtml` posters.
+   */
+  reelModel?: string | null;
+  bookTitle?: string | null;
+  pageLabel?: string | null;
+  /**
    * The operator's replacement for the big headline, on all six posters.
    *
    * Why a redo goes through here rather than overlaying text in the browser:
@@ -186,15 +196,30 @@ export async function generateThumbnails(opts: {
         const key = `${aspect.tag}-${variant}`;
         const file = path.join(opts.outDir, `${key}.jpg`);
         try {
-          const html = buildThumbHtml({ aspect, variant, copy, photo, focus, palette });
+          const useKinetic = Boolean(opts.reelModel && opts.reelModel.trim());
+          const html = useKinetic
+            ? buildKineticThumbHtml({
+                aspect,
+                variant,
+                copy,
+                photo,
+                focus,
+                reelModel: opts.reelModel!,
+                bookTitle: opts.bookTitle,
+                pageLabel: opts.pageLabel,
+              })
+            : buildThumbHtml({ aspect, variant, copy, photo, focus, palette });
           const page = await browser.newPage({
             viewport: { width: aspect.width, height: aspect.height },
             deviceScaleFactor: 1,
           });
           try {
             page.setDefaultTimeout(NAV_TIMEOUT_MS);
-            await page.setContent(html, { waitUntil: "load" });
-            await page.evaluate(() => document.fonts.ready);
+            await page.setContent(html, { waitUntil: useKinetic ? "domcontentloaded" : "load" });
+            await Promise.race([
+              page.evaluate(() => document.fonts.ready),
+              new Promise((r) => setTimeout(r, 3000)),
+            ]);
             await page.evaluate(FIT_SCRIPT);
             let buf: Buffer | null = null;
             for (const quality of QUALITY_LADDER) {

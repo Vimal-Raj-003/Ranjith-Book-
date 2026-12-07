@@ -264,9 +264,9 @@ test("Viral HyperFrames 3-style stage + Reels Foley: seek-safe SVG vectorMode, 2
     assert.deepEqual(overlappingAnims(out.anims), [], `${vk} has zero overlapping GSAP tweens`);
   }
 
-  // 10-Model Pro Motion + Auto UI/Backend selector contract
-  assert.equal(ALL_REEL_MODEL_IDS.length, 10, "Exactly 10 Pro Motion models registered");
-  assert.equal(REEL_MODELS.length, ALL_REEL_MODEL_IDS.length, "UI exposes all 10 Pro Motion models");
+  // 5-Model Approved Kinetic + Auto UI/Backend selector contract
+  assert.equal(ALL_REEL_MODEL_IDS.length, 5, "Exactly 5 Approved Kinetic models registered");
+  assert.equal(REEL_MODELS.length, ALL_REEL_MODEL_IDS.length, "UI exposes all 5 Approved Kinetic models");
   assert.equal(AUTO_REEL_MODEL_OPTION.id, REEL_MODEL_AUTO, "Auto option matches REEL_MODEL_AUTO");
   assert.deepEqual(
     REEL_MODELS.map((m) => m.id),
@@ -278,14 +278,15 @@ test("Viral HyperFrames 3-style stage + Reels Foley: seek-safe SVG vectorMode, 2
     assert.equal(validateSetting("reelModel", id), id);
   }
   assert.equal(validateSetting("reelModel", "unknown-model"), null);
+  assert.equal(validateSetting("reelModel", "paper-collage"), null, "Unapproved legacy models are rejected in settings");
 
-  // Auto rotation across 10 ideas produces all 10 distinct models without duplicates
+  // Auto rotation across 5 ideas produces all 5 distinct approved models without duplicates
   const pickedAuto: string[] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 5; i++) {
     const chosen = chooseAutoReelModel(`Book idea number ${i} about psychology and habits`, pickedAuto, i);
     pickedAuto.push(chosen);
   }
-  assert.equal(new Set(pickedAuto).size, 10, "Auto mode rotates cleanly across all 10 distinct Pro Motion models");
+  assert.equal(new Set(pickedAuto).size, 5, "Auto mode rotates cleanly across all 5 distinct Approved Kinetic models");
 
   // applyReelModelToScenes + buildProMotionComposition produce valid compositions for all 10 models
   const samplePkg = {

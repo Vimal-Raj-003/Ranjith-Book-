@@ -77,21 +77,87 @@ async function openAdvanced(page: Page, log: PublishLog): Promise<boolean> {
     return true;
   }
 
-  const toggle = page.locator(SHOW_MORE).first();
-  if ((await toggle.count().catch(() => 0)) === 0) {
-    log("Settings: no Show more control on this screen");
-    return false;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const markedShowMore = await page
+      .evaluate(() => {
+        for (const old of document.querySelectorAll('[data-bookreel-show-more="1"]')) {
+          old.removeAttribute("data-bookreel-show-more");
+        }
+        const roots = [
+          ...document.querySelectorAll("ytcp-uploads-dialog, ytcp-video-metadata-editor"),
+          document.body,
+        ];
+        for (const root of roots) {
+          const candidates = [
+            ...root.querySelectorAll(
+              '#toggle-button, ytcp-button#toggle-button, [aria-label="Show advanced settings"], button, ytcp-button',
+            ),
+          ].filter((el) => {
+            const h = el as HTMLElement;
+            if (h.getClientRects().length === 0) return false;
+            const label = `${h.getAttribute("aria-label") ?? ""} ${h.textContent ?? ""}`.replace(/\s+/g, " ").trim();
+            if (h.id === "toggle-button" && !/show less|show fewer/i.test(label)) return true;
+            return /^(show more|show advanced settings)$/i.test(label);
+          });
+          if (candidates.length > 0) {
+            (candidates[0] as HTMLElement).setAttribute("data-bookreel-show-more", "1");
+            return true;
+          }
+        }
+        return false;
+      })
+      .catch(() => false);
+
+    const toggle = markedShowMore
+      ? page.locator('[data-bookreel-show-more="1"]').first()
+      : page.locator(SHOW_MORE).first();
+
+    if (!markedShowMore && (await toggle.count().catch(() => 0)) === 0) {
+      log("Settings: no Show more control on this screen");
+      return false;
+    }
+
+    // Center `#toggle-button` inside Studio's scrollable dialog so it never sits
+    // behind the sticky bottom Next/Checks footer bar (`element intercepts pointer events`).
+    await page
+      .evaluate(() => {
+        const el =
+          (document.querySelector('[data-bookreel-show-more="1"]') as HTMLElement | null) ??
+          (document.querySelector("#toggle-button") as HTMLElement | null);
+        el?.scrollIntoView({ block: "center", inline: "nearest" });
+      })
+      .catch(() => {});
+    await page.waitForTimeout(300);
+
+    await toggle.click({ timeout: 5_000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+
+    if (!(await open())) {
+      // Fallback DOM click on Polymer's `<ytcp-button id="toggle-button">` / inner `<button>`
+      // in case a sticky Studio toast or footer still intercepted pointer coordinates.
+      await page
+        .evaluate(() => {
+          const el =
+            (document.querySelector('[data-bookreel-show-more="1"]') as HTMLElement | null) ??
+            (document.querySelector("ytcp-uploads-dialog #toggle-button, ytcp-video-metadata-editor #toggle-button, #toggle-button") as HTMLElement | null);
+          if (!el) return;
+          el.scrollIntoView({ block: "center", inline: "nearest" });
+          const inner = el.querySelector("button") as HTMLElement | null;
+          if (inner) inner.click();
+          el.click();
+        })
+        .catch(() => {});
+      await page.waitForTimeout(1500);
+    }
+
+    if (await open()) {
+      log("Settings: advanced panel open");
+      return true;
+    }
   }
 
-  // Playwright's scroll, not the wheel: the toggle sits below the fold and a
-  // wheel event cannot move Studio's dialog.
-  await toggle.scrollIntoViewIfNeeded({ timeout: 10_000 }).catch(() => {});
-  await toggle.click({ timeout: 15_000 }).catch(() => {});
-  await page.waitForTimeout(2000);
-
-  const ok = await open();
-  log(ok ? "Settings: advanced panel open" : "Settings: advanced panel would not open");
-  return ok;
+  log("Settings: advanced panel would not open");
+  return false;
 }
 
 /**

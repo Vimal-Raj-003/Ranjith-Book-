@@ -31,6 +31,8 @@ export interface PosterSourceRow {
   /** JSON {startPage, endPage, ..., sweeps}. */
   visualPlan: string | null;
   theme: string;
+  reelStyle?: string | null;
+  book?: { title?: string | null } | null;
 }
 
 /** The columns of `Page` this reads. */
@@ -40,6 +42,7 @@ export interface PosterPageRow {
   derivedPath: string | null;
   width: number;
   height: number;
+  pageLabel?: string | null;
 }
 
 export interface PosterSource {
@@ -52,6 +55,9 @@ export interface PosterSource {
   pages: ThumbPage[];
   focus: ThumbFocus | null;
   theme: string;
+  reelModel?: string | null;
+  bookTitle?: string | null;
+  pageLabel?: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -202,6 +208,7 @@ export async function loadPosterSource(row: PosterSourceRow, pageRows: PosterPag
   pages[at] = { src: photoSrc, width, height };
 
   const takeaway = takeawayFromBeats(beats, row.cta);
+  const pageLabel = photo.pageLabel ?? String(photo.pageIndex + 1);
 
   return {
     pkg: {
@@ -214,5 +221,8 @@ export async function loadPosterSource(row: PosterSourceRow, pageRows: PosterPag
     pages,
     focus,
     theme: row.theme,
+    ...(row.reelStyle ? { reelModel: row.reelStyle } : {}),
+    ...(row.book?.title ? { bookTitle: row.book.title } : {}),
+    ...(row.reelStyle ? { pageLabel } : {}),
   };
 }

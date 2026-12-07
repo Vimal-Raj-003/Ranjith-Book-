@@ -164,7 +164,7 @@ const SYSTEMIC_HOLD_ERROR =
   /sign in|signed out|wants you to sign in|asked you to sign in|did not finish loading|security|challenge|captcha|2-step|two-step|verify your|upload limit|daily upload limit|does not match BookReel's configured channel|wrong (youtube|instagram)|did not say which (channel|account)|schedule content.*unavailable|does not offer schedule content|page crashed|browser has been closed/i;
 
 const PER_VIDEO_ISOLATED_ERROR =
-  /Audience and tag review|Audience\/tag review|Audience needs human review|stored video script|thumbnail is unavailable|Original could not be selected|cover was not applied|Studio Details settings could not be verified|schedule's time shows|schedule's date|less than (15|20) minutes away|no valid future publication time/i;
+  /Audience and tag review|Audience\/tag review|Audience needs human review|stored video script|thumbnail is unavailable|Original could not be selected|cover was not applied|Studio Details settings could not be verified|schedule's time shows|schedule's date|in the displayed calendar|less than (15|20) minutes away|no valid future publication time/i;
 
 /**
  * True when an `AWAITING_HUMAN` job failed for an isolated per-video reason (either after
