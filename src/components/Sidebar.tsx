@@ -191,6 +191,17 @@ export default function Sidebar({
             <span className="rail-text">{item.label}</span>
           </button>
         ))}
+        <button
+          type="button"
+          className="rail-chip"
+          aria-label="Sign Out"
+          title="Sign Out"
+          aria-disabled={signingOut}
+          onClick={signOut}
+        >
+          <span aria-hidden>⎋</span>
+          <span className="rail-text">Sign out</span>
+        </button>
       </nav>
 
       <nav className="side-nav" aria-label={strings.nav.label} hidden={collapsed}>

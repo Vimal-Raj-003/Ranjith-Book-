@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,7 +12,9 @@ import {
   SESSION_DAYS,
   STRICT_APPROVED_EMAILS,
   allowedEmails,
+  brevoConfig,
   isAllowed,
+  isBrevoKeyPlaceholder,
   mailConfig,
   sessionSecret,
 } from "../src/lib/auth/config";
@@ -189,7 +192,7 @@ test("HMAC-SHA256 Signed 7-Day Cookies + Next.js 16 Proxy Full Perimeter Lock", 
 
   const unauthSchedule = await proxy(new NextRequest("http://localhost:3001/schedule"));
   assert.equal(unauthSchedule.status, 307);
-  assert.match(unauthSchedule.headers.get("location") ?? "", /\/login\?next=%2Fschedule/);
+  assert.match(unauthSchedule.headers.get("location") ?? "", /\/login$/);
 
   const unauthApi = await proxy(new NextRequest("http://localhost:3001/api/books"));
   assert.equal(unauthApi.status, 401);
@@ -223,4 +226,77 @@ test("HMAC-SHA256 Signed 7-Day Cookies + Next.js 16 Proxy Full Perimeter Lock", 
   });
   const validRes = await proxy(validReq);
   assert.equal(validRes.status, 200);
+});
+
+test("Brevo HTTPS OTP Delivery (port 443 contract): sends api-key header, BookReel Security sender, and verifies 6-digit scrypt OTP", async () => {
+  let capturedHeaders: http.IncomingHttpHeaders = {};
+  let capturedBody: {
+    sender?: { name?: string; email?: string };
+    to?: Array<{ email?: string }>;
+    subject?: string;
+    textContent?: string;
+    htmlContent?: string;
+  } = {};
+
+  const mockBrevo = http.createServer((req, res) => {
+    capturedHeaders = req.headers;
+    const chunks: Buffer[] = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      capturedBody = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      res.writeHead(201, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ messageId: "<brevo-msg-1@bookreel>" }));
+    });
+  });
+
+  await new Promise<void>((resolve) => mockBrevo.listen(0, "127.0.0.1", () => resolve()));
+  const addr = mockBrevo.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+
+  const prevBrevoKey = process.env.BREVO_API_KEY;
+  const prevBrevoEndpoint = process.env.BREVO_API_ENDPOINT;
+  const prevSmtpUser = process.env.SMTP_USER;
+  const prevDev = process.env.AUTH_DEV_LOGIN;
+  const prevAllowed = process.env.AUTH_ALLOWED_EMAILS;
+
+  try {
+    assert.equal(isBrevoKeyPlaceholder("[PASTE_YOUR_BREVO_XKEYSIB_KEY_HERE]"), true);
+    process.env.BREVO_API_KEY = "[PASTE_YOUR_BREVO_XKEYSIB_KEY_HERE]";
+    assert.equal(brevoConfig(), null);
+
+    process.env.BREVO_API_KEY = "xkeysib-test-fixture-key-123456";
+    process.env.BREVO_API_ENDPOINT = `http://127.0.0.1:${port}/v3/smtp/email`;
+    process.env.SMTP_USER = "vims2023@gmail.com";
+    process.env.AUTH_ALLOWED_EMAILS = "vims2023@gmail.com,01day01k@gmail.com";
+    process.env.AUTH_DEV_LOGIN = "0";
+
+    const reqRes = await requestCode("01day01k@gmail.com");
+    assert.equal(reqRes.email, "01day01k@gmail.com");
+    assert.equal("devCode" in reqRes, false);
+
+    assert.equal(capturedHeaders["api-key"], "xkeysib-test-fixture-key-123456");
+    assert.equal(capturedBody.sender?.name, "BookReel Security");
+    assert.equal(capturedBody.sender?.email, "vims2023@gmail.com");
+    assert.equal(capturedBody.to?.[0]?.email, "01day01k@gmail.com");
+
+    const codeMatch = /\b(\d{6})\b/.exec(capturedBody.subject ?? "");
+    assert.ok(codeMatch, "Expected 6-digit OTP in Brevo email subject");
+
+    const verifiedUser = await verifyCode("01day01k@gmail.com", codeMatch[1], {
+      createSessionCookie: false,
+    });
+    assert.equal(verifiedUser.email, "01day01k@gmail.com");
+  } finally {
+    await new Promise<void>((resolve) => mockBrevo.close(() => resolve()));
+    if (prevBrevoKey === undefined) delete process.env.BREVO_API_KEY;
+    else process.env.BREVO_API_KEY = prevBrevoKey;
+    if (prevBrevoEndpoint === undefined) delete process.env.BREVO_API_ENDPOINT;
+    else process.env.BREVO_API_ENDPOINT = prevBrevoEndpoint;
+    if (prevSmtpUser === undefined) delete process.env.SMTP_USER;
+    else process.env.SMTP_USER = prevSmtpUser;
+    if (prevDev === undefined) delete process.env.AUTH_DEV_LOGIN;
+    else process.env.AUTH_DEV_LOGIN = prevDev;
+    if (prevAllowed === undefined) delete process.env.AUTH_ALLOWED_EMAILS;
+    else process.env.AUTH_ALLOWED_EMAILS = prevAllowed;
+  }
 });

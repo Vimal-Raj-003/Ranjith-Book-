@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 function formatCountdown(totalSec: number): string {
   const m = Math.floor(totalSec / 60);
@@ -11,8 +11,6 @@ function formatCountdown(totalSec: number): string {
 
 function SignInInner() {
   const router = useRouter();
-  const params = useSearchParams();
-  const next = params.get("next") || "/";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -60,7 +58,8 @@ function SignInInner() {
           "If serving over plain HTTP, set AUTH_COOKIE_SECURE=false on the server or use HTTPS.",
       );
     }
-    router.replace(next);
+    // Requirement 3: After login (Password or OTP), ALWAYS redirect directly to "/" (Home Page).
+    router.replace("/");
     router.refresh();
   }
 
@@ -371,9 +370,5 @@ function SignInInner() {
 }
 
 export default function SignIn() {
-  return (
-    <Suspense>
-      <SignInInner />
-    </Suspense>
-  );
+  return <SignInInner />;
 }

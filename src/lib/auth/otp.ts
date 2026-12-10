@@ -7,6 +7,7 @@ import {
   MAX_ATTEMPTS,
   PASSWORD_MIN_LENGTH,
   isAllowed,
+  isBrevoKeyPlaceholder,
   isDevLoginEnabled,
 } from "./config";
 import {
@@ -48,7 +49,9 @@ export async function requestCode(rawEmail: string) {
   const devBypass = !canDeliver && devReveal;
   if (!canDeliver && !devBypass) {
     throw new AuthError(
-      "Email OTP delivery is not configured on this server yet. Set SMTP_USER/SMTP_PASS or OTP_WEBHOOK_URL.",
+      isBrevoKeyPlaceholder()
+        ? "BREVO_API_KEY in .env.local is still set to [PASTE_YOUR_BREVO_XKEYSIB_KEY_HERE]. Paste your real xkeysib-... key."
+        : "Email OTP delivery is not configured on this server yet. Set BREVO_API_KEY in .env.local.",
       503,
     );
   }

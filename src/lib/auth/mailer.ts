@@ -1,6 +1,14 @@
 import nodemailer from "nodemailer";
 import type { Transporter } from "nodemailer";
-import { CODE_TTL_MS, mailConfig, otpWebhookConfig, type MailConfig } from "./config";
+import {
+  CODE_TTL_MS,
+  brevoConfig,
+  isBrevoKeyPlaceholder,
+  mailConfig,
+  otpWebhookConfig,
+  type BrevoConfig,
+  type MailConfig,
+} from "./config";
 
 const globalForMail = globalThis as unknown as {
   mailer?: Transporter;
@@ -15,7 +23,7 @@ function transport(): { transporter: Transporter; cfg: MailConfig } {
   const cfg = mailConfig();
   if (!cfg) {
     throw new Error(
-      "Email is not configured. Set SMTP_USER and SMTP_PASS in the server environment.",
+      "Email delivery is not configured. Set BREVO_API_KEY in .env.local.",
     );
   }
   const key = cacheKey(cfg);
@@ -38,7 +46,7 @@ function transport(): { transporter: Transporter; cfg: MailConfig } {
 }
 
 export function mailDeliveryConfigured(): boolean {
-  return Boolean(mailConfig() || otpWebhookConfig());
+  return Boolean(brevoConfig() || otpWebhookConfig() || mailConfig());
 }
 
 function codeEmail(code: string) {
@@ -49,14 +57,50 @@ function codeEmail(code: string) {
     html: `<!doctype html>
 <div style="font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0d10;padding:40px 20px">
   <div style="max-width:440px;margin:0 auto;background:#14181d;border:1px solid #232a31;border-radius:14px;padding:32px">
-    <div style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#7d8794;font-weight:600">BookReel · Security OTP</div>
-    <h1 style="margin:14px 0 8px;font-size:20px;line-height:1.35;color:#e8edf2;font-weight:650">Your one-time sign-in code</h1>
+    <div style="font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#7d8794;font-weight:600">BookReel Security</div>
+    <h1 style="margin:14px 0 8px;font-size:20px;line-height:1.35;color:#e8edf2;font-weight:650">Your one-time sign-in OTP</h1>
     <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#9aa5b1">Enter this 6-digit OTP to open the BookReel dashboard. It expires in ${ttlMin} minutes.</p>
-    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:30px;letter-spacing:.34em;color:#f2b544;background:#0b0d10;border:1px solid #232a31;border-radius:10px;padding:18px;text-align:center;font-weight:600">${spaced}</div>
+    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:30px;letter-spacing:.34em;color:#f2b544;background:#0b0d10;border:1px solid #232a31;border-radius:10px;padding:18px;text-align:center;font-weight:650">${spaced}</div>
     <p style="margin:24px 0 0;font-size:13px;line-height:1.6;color:#6b7480">If you didn't request this, ignore this email. Nobody can sign in without this code.</p>
   </div>
 </div>`,
   };
+}
+
+/**
+ * Sends transactional email via Brevo HTTPS API (`POST https://api.brevo.com/v3/smtp/email`,
+ * port 443) so outbound SMTP port blocks (465/587) on cloud VMs like InstaBox never fail.
+ */
+async function deliverViaBrevoHttps(
+  cfg: BrevoConfig,
+  to: string,
+  subject: string,
+  body: { text: string; html: string },
+): Promise<void> {
+  const res = await fetch(cfg.endpoint, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      "api-key": cfg.apiKey,
+    },
+    body: JSON.stringify({
+      sender: {
+        name: cfg.senderName,
+        email: cfg.senderEmail,
+      },
+      to: [{ email: to }],
+      subject,
+      htmlContent: body.html,
+      textContent: body.text,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`Brevo HTTPS API error (${res.status}): ${detail.slice(0, 200)}`);
+  }
 }
 
 async function deliverOtpViaWebhook(
@@ -99,42 +143,50 @@ async function deliverOtpViaWebhook(
 }
 
 /**
- * Delivers the 6-digit OTP via Gmail SMTP (`smtp.gmail.com:465`), automatically
- * falling back to `OTP_WEBHOOK_URL` over HTTPS when outbound SMTP ports 465/587
- * are blocked by a cloud sandbox (such as InstaBox).
+ * Primary OTP delivery over Brevo HTTPS API (`https://api.brevo.com/v3/smtp/email`, port 443),
+ * with optional `OTP_WEBHOOK_URL` or local SMTP fallback when `BREVO_API_KEY` is unset.
  */
 export async function sendLoginCode(to: string, code: string) {
-  const smtpCfg = mailConfig();
+  const brevo = brevoConfig();
   const hookCfg = otpWebhookConfig();
-  if (!smtpCfg && !hookCfg) {
+  const smtpCfg = mailConfig();
+
+  if (!brevo && !hookCfg && !smtpCfg) {
+    if (isBrevoKeyPlaceholder()) {
+      throw new Error(
+        "BREVO_API_KEY is still set to the placeholder [PASTE_YOUR_BREVO_XKEYSIB_KEY_HERE]. Paste your real xkeysib-... key into .env.local.",
+      );
+    }
     throw new Error(
-      "Email delivery is not configured. Set SMTP_USER/SMTP_PASS or OTP_WEBHOOK_URL.",
+      "Email OTP delivery is not configured. Set BREVO_API_KEY in .env.local.",
     );
   }
 
   const subject = `${code} is your BookReel sign-in OTP`;
   const body = codeEmail(code);
 
-  if (smtpCfg) {
-    try {
-      const { transporter, cfg } = transport();
-      await transporter.sendMail({
-        from: cfg.from,
-        to,
-        subject,
-        ...body,
-      });
-      return;
-    } catch (smtpErr) {
-      if (!hookCfg) throw smtpErr;
-      console.warn(
-        "[auth mailer] SMTP delivery failed, falling back to OTP_WEBHOOK_URL:",
-        smtpErr instanceof Error ? smtpErr.message : String(smtpErr),
-      );
-    }
+  // 1. Primary path: Brevo HTTPS API (port 443 — works everywhere including InstaBox)
+  if (brevo) {
+    await deliverViaBrevoHttps(brevo, to, subject, body);
+    return;
   }
 
-  await deliverOtpViaWebhook(to, code, subject, body);
+  // 2. Optional custom HTTPS webhook
+  if (hookCfg) {
+    await deliverOtpViaWebhook(to, code, subject, body);
+    return;
+  }
+
+  // 3. Local-only SMTP fallback when BREVO_API_KEY has not been pasted yet
+  if (smtpCfg) {
+    const { transporter, cfg } = transport();
+    await transporter.sendMail({
+      from: cfg.from,
+      to,
+      subject,
+      ...body,
+    });
+  }
 }
 
 function scheduleReminderEmail(info: {
@@ -170,15 +222,30 @@ export async function sendScheduleReminderEmail(
     scheduleUrl?: string;
   },
 ): Promise<boolean> {
+  if (!to) return false;
+  const subject = `BookReel Reminder: Schedule videos for ${info.followingDateFormatted}`;
+  const body = scheduleReminderEmail(info);
+  const brevo = brevoConfig();
+  if (brevo) {
+    try {
+      await deliverViaBrevoHttps(brevo, to, subject, body);
+      return true;
+    } catch (err) {
+      console.warn(
+        "[schedule reminder] Brevo HTTPS delivery failed:",
+        err instanceof Error ? err.message : String(err),
+      );
+      return false;
+    }
+  }
   const cfg = mailConfig();
-  if (!cfg || !to) return false;
+  if (!cfg) return false;
   try {
-    const body = scheduleReminderEmail(info);
     const { transporter } = transport();
     await transporter.sendMail({
       from: cfg.from,
       to,
-      subject: `BookReel Reminder: Schedule videos for ${info.followingDateFormatted}`,
+      subject,
       ...body,
     });
     return true;
@@ -192,11 +259,23 @@ export async function sendScheduleReminderEmail(
 }
 
 export async function verifyMailer(): Promise<{ ok: boolean; detail: string }> {
+  const brevo = brevoConfig();
+  if (brevo) {
+    return {
+      ok: true,
+      detail: `Brevo HTTPS API (${brevo.endpoint}) as ${brevo.senderName} <${brevo.senderEmail}>`,
+    };
+  }
+  const hook = otpWebhookConfig();
+  if (hook) return { ok: true, detail: `HTTPS webhook (${hook.url})` };
   const cfg = mailConfig();
   if (!cfg) {
-    const hook = otpWebhookConfig();
-    if (hook) return { ok: true, detail: `HTTPS webhook (${hook.url})` };
-    return { ok: false, detail: "SMTP_USER / SMTP_PASS are not set" };
+    return {
+      ok: false,
+      detail: isBrevoKeyPlaceholder()
+        ? "BREVO_API_KEY is still placeholder [PASTE_YOUR_BREVO_XKEYSIB_KEY_HERE]"
+        : "BREVO_API_KEY is not set",
+    };
   }
   try {
     const { transporter } = transport();

@@ -26,7 +26,7 @@ const PUBLIC_PATHS = new Set<string>([
  * - Unauthenticated page requests     -> `307` redirect to `/login`
  */
 export async function proxy(request: NextRequest) {
-  const { pathname, search } = request.nextUrl;
+  const { pathname } = request.nextUrl;
 
   if (PUBLIC_PATHS.has(pathname)) {
     return NextResponse.next();
@@ -42,12 +42,7 @@ export async function proxy(request: NextRequest) {
         { status: 401 },
       );
     }
-    const loginUrl = new URL("/login", request.url);
-    const target = `${pathname}${search}`;
-    if (target && target !== "/") {
-      loginUrl.searchParams.set("next", target);
-    }
-    return NextResponse.redirect(loginUrl);
+    return NextResponse.redirect(new URL("/login", request.url));
   }
 
   return NextResponse.next();

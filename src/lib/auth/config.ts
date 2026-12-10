@@ -4,6 +4,13 @@ import crypto from "node:crypto";
  * Auth configuration, read from the environment only. Secrets live exclusively
  * in gitignored `.env.local` / server env vars and `data/auth-users.json`.
  */
+export interface BrevoConfig {
+  apiKey: string;
+  senderName: string;
+  senderEmail: string;
+  endpoint: string;
+}
+
 export interface MailConfig {
   host: string;
   port: number;
@@ -18,10 +25,34 @@ export interface OtpWebhookConfig {
   secret: string | null;
 }
 
+export function isBrevoKeyPlaceholder(raw = process.env.BREVO_API_KEY): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  return /PASTE_YOUR_BREVO|YOUR_BREVO|^\[.*PASTE.*\]$|^<.*>$/i.test(trimmed);
+}
+
 /**
- * Resolves SMTP settings and automatically strips spaces (and any stray brackets)
- * from `SMTP_PASS` so 16-char Gmail App Passwords pasted as `xxxx xxxx xxxx xxxx`
- * always authenticate cleanly.
+ * Primary HTTPS OTP delivery configuration via Brevo Transactional Email API
+ * (`POST https://api.brevo.com/v3/smtp/email` over HTTPS port 443 — bypasses
+ * outbound SMTP 465/587 blocks on cloud sandboxes like InstaBox).
+ */
+export function brevoConfig(): BrevoConfig | null {
+  const raw = (process.env.BREVO_API_KEY ?? "").trim();
+  if (!raw || isBrevoKeyPlaceholder(raw)) return null;
+  const apiKey = raw.replace(/^\[|\]$/g, "").trim();
+  if (!apiKey) return null;
+
+  const senderEmail = process.env.SMTP_USER?.trim() || "vims2023@gmail.com";
+  const senderName = process.env.BREVO_SENDER_NAME?.trim() || "BookReel Security";
+  const endpoint =
+    process.env.BREVO_API_ENDPOINT?.trim() || "https://api.brevo.com/v3/smtp/email";
+
+  return { apiKey, senderName, senderEmail, endpoint };
+}
+
+/**
+ * Optional local SMTP fallback (automatically strips spaces/brackets from `SMTP_PASS`).
+ * Not used when `BREVO_API_KEY` is configured so cloud sandboxes never touch 465/587.
  */
 export function mailConfig(): MailConfig | null {
   const user = process.env.SMTP_USER?.trim();
@@ -35,13 +66,12 @@ export function mailConfig(): MailConfig | null {
     secure: port === 465,
     user,
     pass,
-    from: process.env.SMTP_FROM?.trim() || `BookReel <${user}>`,
+    from: process.env.SMTP_FROM?.trim() || `BookReel Security <${user}>`,
   };
 }
 
 /**
- * Optional HTTPS webhook fallback (`OTP_WEBHOOK_URL`) used if the hosting
- * provider (e.g. InstaBox) blocks outbound SMTP ports 465/587.
+ * Optional custom HTTPS webhook fallback (`OTP_WEBHOOK_URL`).
  */
 export function otpWebhookConfig(): OtpWebhookConfig | null {
   const url = process.env.OTP_WEBHOOK_URL?.trim();
@@ -79,11 +109,6 @@ export function isAllowed(email: string): boolean {
   return allowedEmails().includes(addr);
 }
 
-/**
- * Resolves the HMAC-SHA256 session signing secret (`AUTH_SESSION_SECRET`).
- * Falls back to a per-process CSPRNG secret when unset (e.g. isolated unit tests)
- * so session cookies are NEVER signed with a predictable constant.
- */
 const globalForSecret = globalThis as unknown as { __bookreelFallbackSessionSecret?: string };
 
 export function sessionSecret(): string {

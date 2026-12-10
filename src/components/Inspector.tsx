@@ -87,6 +87,112 @@ const SUGGESTION_COUNT = 3;
  * a `"use client"` component cannot do, and the brief for this work forbids a
  * new runtime dependency. Four 24px paths cost less than either.
  */
+function SettingsPasswordPanel() {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    setErr(null);
+    setOkMsg(null);
+    if (newPassword.trim().length < 6) {
+      setErr("New password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword.trim() !== confirmPassword.trim()) {
+      setErr("New password and confirmation do not match.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: currentPassword.trim(),
+          newPassword: newPassword.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not update password.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setOkMsg("Password updated successfully.");
+    } catch (error) {
+      setErr((error as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const inputStyle = {
+    background: "var(--field)",
+    borderColor: "var(--line)",
+    color: "var(--ink)",
+  };
+
+  return (
+    <Disclosure summary="Security · Change Password">
+      <form onSubmit={onSubmit} className="mt-2 flex flex-col gap-2">
+        <input
+          type="password"
+          autoComplete="current-password"
+          required
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+          placeholder="Current password"
+          className="w-full rounded-[var(--r-control)] border px-2.5 py-1.5 text-[12px] outline-none"
+          style={inputStyle}
+        />
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          placeholder="New password (6+ characters)"
+          className="w-full rounded-[var(--r-control)] border px-2.5 py-1.5 text-[12px] outline-none"
+          style={inputStyle}
+        />
+        <input
+          type="password"
+          autoComplete="new-password"
+          required
+          value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)}
+          placeholder="Confirm new password"
+          className="w-full rounded-[var(--r-control)] border px-2.5 py-1.5 text-[12px] outline-none"
+          style={inputStyle}
+        />
+        <button
+          type="submit"
+          disabled={saving || !currentPassword.trim() || newPassword.trim().length < 6}
+          className="rounded-[var(--r-control)] px-3 py-1.5 text-[12px] font-semibold disabled:opacity-45"
+          style={{ background: "var(--amber)", color: "var(--on-accent)" }}
+        >
+          {saving ? "Updating…" : "Change Password"}
+        </button>
+        {err && (
+          <p role="alert" className="text-[11px]" style={{ color: "var(--rose)" }}>
+            {err}
+          </p>
+        )}
+        {okMsg && (
+          <p className="text-[11px]" style={{ color: "var(--cyan)" }}>
+            {okMsg}
+          </p>
+        )}
+      </form>
+    </Disclosure>
+  );
+}
+
 const GLYPH = {
   engine: "M13 2L4 14h7l-1 8 9-12h-7l1-8z",
   theme: "M12 4a8 8 0 1 0 0 16h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a2 2 0 0 0 2-2 8 8 0 0 0-8-9zM7.5 12.5h.01M10 8.5h.01M14 8h.01",
@@ -1078,6 +1184,8 @@ export default function Inspector({
           </div>
         )}
       </Disclosure>
+
+      <SettingsPasswordPanel />
 
       {/* The same control it always was, in a quieter skin. The filled cyan
           button beside the video in the preview is the primary call to action
