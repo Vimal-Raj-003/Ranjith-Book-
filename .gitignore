@@ -30,3 +30,6 @@ New folder/
 .claude/
 .kilo/
 .playwright-mcp/
+.env*.local
+data/auth-users.json
+data/auth-users*.json

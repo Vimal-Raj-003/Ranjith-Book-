@@ -2,7 +2,13 @@ import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { prisma } from "../db";
 import { AppError } from "../errors";
-import { SESSION_COOKIE, SESSION_DAYS } from "./config";
+import {
+  SESSION_COOKIE,
+  SESSION_TTL_SEC,
+  isAllowed,
+  sessionSecret,
+} from "./config";
+import { signSessionToken, verifySessionToken } from "./token";
 
 export interface SessionUser {
   id: string;
@@ -12,45 +18,68 @@ export interface SessionUser {
 
 const sha256 = (v: string) => crypto.createHash("sha256").update(v).digest("hex");
 
-/** Issue a session and set the cookie. The raw token never touches the database. */
-export async function createSession(userId: string) {
-  const token = crypto.randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+/**
+ * Issue a 7-day HMAC-SHA256 signed `HttpOnly` session cookie backed by a
+ * server-side revocation record in `Session`.
+ */
+export async function createSession(userId: string, userEmail?: string) {
+  let email = userEmail?.trim().toLowerCase();
+  if (!email) {
+    const u = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+    email = u?.email?.trim().toLowerCase() ?? "";
+  }
+  if (!email || !isAllowed(email)) {
+    throw new AppError("forbidden", "This email is not authorized for BookReel.", 403);
+  }
 
-  await prisma.session.create({ data: { tokenHash: sha256(token), userId, expiresAt } });
+  const sid = crypto.randomBytes(24).toString("base64url");
+  const { token, expiresAt } = await signSessionToken(
+    { uid: userId, email, sid, ttlSec: SESSION_TTL_SEC },
+    sessionSecret(),
+  );
+
+  await prisma.session.create({
+    data: { tokenHash: sha256(sid), userId, expiresAt },
+  });
 
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    // Behind the nginx TLS terminator the app itself speaks http, so the flag
-    // has to come from configuration rather than from the request protocol.
     secure: process.env.AUTH_COOKIE_SECURE !== "false" && process.env.NODE_ENV === "production",
     path: "/",
+    maxAge: SESSION_TTL_SEC,
     expires: expiresAt,
   });
 }
 
+/**
+ * Cryptographically verifies the HMAC-SHA256 signed session cookie, confirms
+ * the session has not been signed out or expired in the DB, and enforces the
+ * strict 2-email allowlist (`vims2023@gmail.com` and `01day01k@gmail.com`).
+ */
 export async function currentUser(): Promise<SessionUser | null> {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  const rawToken = jar.get(SESSION_COOKIE)?.value;
+  if (!rawToken) return null;
+
+  const verified = await verifySessionToken(rawToken, sessionSecret());
+  if (!verified) return null;
 
   const session = await prisma.session.findUnique({
-    where: { tokenHash: sha256(token) },
+    where: { tokenHash: sha256(verified.sid) },
     include: { user: true },
   });
   if (!session || session.expiresAt < new Date()) return null;
 
+  if (!isAllowed(session.user.email) || session.user.email.toLowerCase() !== verified.email) {
+    await prisma.session.deleteMany({ where: { id: session.id } });
+    return null;
+  }
+
   return { id: session.user.id, email: session.user.email, name: session.user.name };
 }
 
-/**
- * Route-handler guard: returns the user or throws a named, 401-shaped error —
- * an `AppError` rather than a plain `Error`, so `errorStatus`/`errorBody`
- * (which key off `AppError`) answer with 401 and code `unauthorized` instead
- * of silently falling back to an empty-feeling 500.
- */
 export async function requireUser(): Promise<SessionUser> {
   const user = await currentUser();
   if (!user) {
@@ -61,9 +90,14 @@ export async function requireUser(): Promise<SessionUser> {
 
 export async function destroySession() {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) {
-    await prisma.session.deleteMany({ where: { tokenHash: sha256(token) } });
+  const rawToken = jar.get(SESSION_COOKIE)?.value;
+  if (rawToken) {
+    const verified = await verifySessionToken(rawToken, sessionSecret());
+    if (verified) {
+      await prisma.session.deleteMany({ where: { tokenHash: sha256(verified.sid) } });
+    } else {
+      await prisma.session.deleteMany({ where: { tokenHash: sha256(rawToken) } });
+    }
   }
   jar.delete(SESSION_COOKIE);
 }

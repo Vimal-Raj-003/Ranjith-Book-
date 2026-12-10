@@ -1,30 +1,43 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-type Stage = "email" | "code";
+function formatCountdown(totalSec: number): string {
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
-export default function SignIn() {
+function SignInInner() {
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next") || "/";
 
-  const [stage, setStage] = useState<Stage>("email");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [otpRequested, setOtpRequested] = useState(false);
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [otpExpirySec, setOtpExpirySec] = useState(0);
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
+
+  const [busyMode, setBusyMode] = useState<"password" | "request-otp" | "verify-otp" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  // Only ever set from the server's `devCode`, which it returns solely when
-  // NODE_ENV !== "production" and AUTH_DEV_LOGIN=1. In any other build this
-  // stays null and the block below never renders.
   const [devCode, setDevCode] = useState<string | null>(null);
+
   const codeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (stage === "code") codeRef.current?.focus();
-  }, [stage]);
+    if (otpExpirySec <= 0 && resendCooldownSec <= 0) return;
+    const timer = setInterval(() => {
+      setOtpExpirySec((s) => Math.max(0, s - 1));
+      setResendCooldownSec((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpExpirySec, resendCooldownSec]);
 
   async function post(path: string, body: unknown) {
     const res = await fetch(path, {
@@ -37,57 +50,100 @@ export default function SignIn() {
     return data;
   }
 
-  async function sendCode(resend = false) {
-    setBusy(true);
+  async function confirmSessionAndOpenDashboard() {
+    const me = await fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => r.json())
+      .catch(() => ({ user: null }));
+    if (!me?.user) {
+      throw new Error(
+        "Authentication succeeded, but the browser blocked the session cookie. " +
+          "If serving over plain HTTP, set AUTH_COOKIE_SECURE=false on the server or use HTTPS.",
+      );
+    }
+    router.replace(next);
+    router.refresh();
+  }
+
+  async function handlePasswordSignIn(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setError("Enter an authorized email address.");
+      return;
+    }
+    if (!password.trim()) {
+      setError("Enter your password, or click 'Generate OTP (Login via Email)' below.");
+      return;
+    }
+    setBusyMode("password");
+    setError(null);
+    setNote(null);
+    try {
+      await post("/api/auth/login", { email: cleanEmail, password });
+      await confirmSessionAndOpenDashboard();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusyMode(null);
+    }
+  }
+
+  async function handleGenerateOtp() {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setError("Enter your authorized email address above before clicking Generate OTP.");
+      return;
+    }
+    setBusyMode("request-otp");
     setError(null);
     setNote(null);
     setDevCode(null);
     try {
-      const data = await post("/api/auth/request", { email });
-      setStage("code");
-      // Fill the field in as well as showing it: on localhost the point is to
-      // sign in without leaving the page, and retyping six digits you can
-      // already see is busywork.
+      const data = await post("/api/auth/request-otp", { email: cleanEmail });
+      const ttl = typeof data?.expiresInSec === "number" ? data.expiresInSec : 300;
+      setOtpRequested(true);
+      setOtpExpirySec(ttl);
+      setResendCooldownSec(30);
+      setCode("");
       if (typeof data?.devCode === "string") {
         setDevCode(data.devCode);
         setCode(data.devCode);
       }
-      setNote(resend ? "New code sent." : `Code sent to ${email}.`);
+      setNote(`6-digit OTP sent to ${cleanEmail}. Valid for 5 minutes.`);
+      setTimeout(() => codeRef.current?.focus(), 60);
     } catch (err) {
       setError((err as Error).message);
     } finally {
-      setBusy(false);
+      setBusyMode(null);
     }
   }
 
-  async function submitCode() {
-    setBusy(true);
+  async function handleVerifyOtp(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setError("Enter your authorized email address.");
+      return;
+    }
+    if (code.length !== 6) {
+      setError("Enter the 6-digit OTP sent to your email.");
+      return;
+    }
+    if (otpExpirySec <= 0) {
+      setError("This OTP has expired. Click 'Generate OTP (Login via Email)' to get a new code.");
+      return;
+    }
+    setBusyMode("verify-otp");
     setError(null);
     try {
-      await post("/api/auth/verify", { email, code });
-      // The code was right and the server issued a session — but the browser
-      // drops the cookie silently if it refuses it, most often a Secure cookie
-      // delivered over plain http. Navigating then bounces straight back to
-      // /login and this button spins forever with nothing to explain why, so
-      // confirm the session actually stuck before leaving the page.
-      const me = await fetch("/api/auth/me", { cache: "no-store" })
-        .then((r) => r.json())
-        .catch(() => ({ user: null }));
-      if (!me?.user) {
-        throw new Error(
-          "Your code was correct, but the browser did not keep the session cookie. " +
-            "This site is served over http, so set AUTH_COOKIE_SECURE=false on the " +
-            "server or put it behind https.",
-        );
-      }
-      router.replace(next);
-      router.refresh();
+      await post("/api/auth/verify-otp", { email: cleanEmail, code });
+      await confirmSessionAndOpenDashboard();
     } catch (err) {
       setError((err as Error).message);
-      setBusy(false);
+      setBusyMode(null);
     }
   }
 
+  const busy = busyMode !== null;
   const field =
     "w-full rounded-lg border px-3.5 py-3 text-[15px] outline-none transition-colors focus:border-[var(--amber)]";
   const fieldStyle = {
@@ -101,124 +157,177 @@ export default function SignIn() {
       className="grid min-h-dvh place-items-center px-5 py-10"
       style={{ background: "var(--void)", color: "var(--ink)" }}
     >
-      <div className="w-full max-w-[400px]">
-        <div className="mb-7">
+      <div className="w-full max-w-[430px]">
+        <div className="mb-6">
           <div
-            className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em]"
-            style={{ color: "var(--mute)" }}
+            className="inline-flex items-center gap-2 rounded-full border px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em]"
+            style={{ borderColor: "var(--line)", background: "var(--slab)", color: "var(--amber)" }}
           >
-            BookReel
+            <span aria-hidden>🔒</span> BookReel · Private Engine Lock
           </div>
-          <h1 className="mt-2 text-[26px] font-semibold leading-tight">
-            {stage === "email" ? "Sign in" : "Check your inbox"}
+          <h1 className="mt-3 text-[26px] font-semibold leading-tight">
+            Sign in to BookReel
           </h1>
           <p className="mt-2 text-[14px] leading-relaxed" style={{ color: "var(--mute)" }}>
-            {stage === "email"
-              ? "We'll email you a six-digit code. No password to remember."
-              : `We sent a six-digit code to ${email}. It expires in 10 minutes.`}
+            Restricted strictly to authorized operator accounts. Sign in with your password or
+            generate a one-time email OTP below.
           </p>
         </div>
 
         <div
-          className="rounded-xl border p-5"
+          className="rounded-xl border p-5 shadow-lg"
           style={{ background: "var(--slab)", borderColor: "var(--line)" }}
         >
-          {stage === "email" ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (email.trim() && !busy) void sendCode();
-              }}
+          {/* Option 1 — Sign In with Password */}
+          <form onSubmit={handlePasswordSignIn}>
+            <label
+              htmlFor="email"
+              className="mb-2 block font-mono text-[11px] uppercase tracking-[0.14em]"
+              style={{ color: "var(--mute)" }}
             >
-              <label
-                htmlFor="email"
-                className="mb-2 block font-mono text-[11px] uppercase tracking-[0.14em]"
-                style={{ color: "var(--mute)" }}
-              >
-                Email address
-              </label>
+              Authorized Email
+            </label>
+            <input
+              id="email"
+              type="email"
+              autoComplete="email"
+              autoFocus
+              required
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="you@gmail.com"
+              className={field}
+              style={fieldStyle}
+            />
+
+            <div className="mt-4">
+              <div className="mb-2 flex items-center justify-between">
+                <label
+                  htmlFor="password"
+                  className="block font-mono text-[11px] uppercase tracking-[0.14em]"
+                  style={{ color: "var(--mute)" }}
+                >
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="font-mono text-[11px] underline underline-offset-4"
+                  style={{ color: "var(--mute)" }}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
               <input
-                id="email"
-                type="email"
-                autoComplete="email"
-                autoFocus
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
+                id="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="Enter password"
                 className={field}
                 style={fieldStyle}
               />
-              <button
-                type="submit"
-                disabled={busy || !email.trim()}
-                className="mt-4 w-full rounded-lg px-4 py-3 text-[15px] font-semibold transition-opacity disabled:opacity-45"
-                style={{ background: "var(--amber)", color: "var(--on-accent)" }}
-              >
-                {busy ? "Sending…" : "Email me a code"}
-              </button>
-            </form>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (code.length === 6 && !busy) void submitCode();
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy || !email.trim() || !password.trim()}
+              className="mt-4 w-full rounded-lg px-4 py-3 text-[15px] font-semibold transition-opacity disabled:opacity-40"
+              style={{ background: "var(--amber)", color: "var(--on-accent)" }}
+            >
+              {busyMode === "password" ? "Signing in…" : "Sign In with Password"}
+            </button>
+          </form>
+
+          {/* OR Divider */}
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1" style={{ background: "var(--line)" }} />
+            <span
+              className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em]"
+              style={{ color: "var(--mute-2)" }}
+            >
+              OR
+            </span>
+            <div className="h-px flex-1" style={{ background: "var(--line)" }} />
+          </div>
+
+          {/* Option 2 — Generate OTP (NO password required) */}
+          <div>
+            <button
+              type="button"
+              disabled={busy || !email.trim() || resendCooldownSec > 0}
+              onClick={() => void handleGenerateOtp()}
+              className="w-full rounded-lg border px-4 py-3 text-[14px] font-semibold transition-colors disabled:opacity-45"
+              style={{
+                background: "var(--field)",
+                borderColor: "var(--amber)",
+                color: "var(--ink)",
               }}
             >
-              <label
-                htmlFor="code"
-                className="mb-2 block font-mono text-[11px] uppercase tracking-[0.14em]"
-                style={{ color: "var(--mute)" }}
-              >
-                Six-digit code
-              </label>
-              <input
-                id="code"
-                ref={codeRef}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                placeholder="000000"
-                className={`${field} text-center font-mono text-[26px] tracking-[0.4em]`}
-                style={fieldStyle}
-              />
-              <button
-                type="submit"
-                disabled={busy || code.length !== 6}
-                className="mt-4 w-full rounded-lg px-4 py-3 text-[15px] font-semibold transition-opacity disabled:opacity-45"
-                style={{ background: "var(--amber)", color: "var(--on-accent)" }}
-              >
-                {busy ? "Verifying…" : "Sign in"}
-              </button>
+              {busyMode === "request-otp"
+                ? "Sending 6-Digit OTP…"
+                : resendCooldownSec > 0
+                  ? `Resend OTP in ${resendCooldownSec}s`
+                  : otpRequested
+                    ? "Generate New OTP (Login via Email)"
+                    : "Generate OTP (Login via Email)"}
+            </button>
 
-              <div className="mt-4 flex items-center justify-between text-[13px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStage("email");
-                    setCode("");
-                    setError(null);
-                    setNote(null);
+            {otpRequested && (
+              <form onSubmit={handleVerifyOtp} className="mt-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <label
+                    htmlFor="code"
+                    className="block font-mono text-[11px] uppercase tracking-[0.14em]"
+                    style={{ color: "var(--mute)" }}
+                  >
+                    6-Digit Email OTP
+                  </label>
+                  <span
+                    className="font-mono text-[12px] font-semibold"
+                    style={{ color: otpExpirySec > 0 ? "var(--amber)" : "var(--rose)" }}
+                  >
+                    {otpExpirySec > 0
+                      ? `Expires in ${formatCountdown(otpExpirySec)}`
+                      : "OTP Expired"}
+                  </span>
+                </div>
+                <input
+                  id="code"
+                  ref={codeRef}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => {
+                    setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                    if (error) setError(null);
                   }}
-                  className="underline underline-offset-4"
-                  style={{ color: "var(--mute)" }}
-                >
-                  Use a different email
-                </button>
+                  placeholder="000000"
+                  className={`${field} text-center font-mono text-[25px] tracking-[0.4em]`}
+                  style={fieldStyle}
+                />
+
                 <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void sendCode(true)}
-                  className="underline underline-offset-4 disabled:opacity-45"
-                  style={{ color: "var(--mute)" }}
+                  type="submit"
+                  disabled={busy || !email.trim() || code.length !== 6 || otpExpirySec <= 0}
+                  className="mt-3.5 w-full rounded-lg px-4 py-3 text-[15px] font-semibold transition-opacity disabled:opacity-40"
+                  style={{ background: "var(--amber)", color: "var(--on-accent)" }}
                 >
-                  Resend code
+                  {busyMode === "verify-otp"
+                    ? "Verifying OTP…"
+                    : "Verify OTP & Open Dashboard"}
                 </button>
-              </div>
-            </form>
-          )}
+              </form>
+            )}
+          </div>
 
           {error && (
             <p
@@ -230,7 +339,7 @@ export default function SignIn() {
             </p>
           )}
           {note && !error && (
-            <p className="mt-4 text-[13px]" style={{ color: "var(--cyan)" }}>
+            <p className="mt-4 text-[13px] leading-relaxed" style={{ color: "var(--cyan)" }}>
               {note}
             </p>
           )}
@@ -243,24 +352,28 @@ export default function SignIn() {
                 Development mode
               </div>
               <div
-                className="mt-1.5 font-mono text-[26px] font-semibold tracking-[0.3em]"
+                className="mt-1.5 font-mono text-[24px] font-semibold tracking-[0.3em]"
                 style={{ color: "var(--ink)" }}
               >
                 {devCode}
               </div>
-              <p className="mt-1.5 text-[12px] leading-relaxed">
-                Filled in below and also emailed. Shown here only because this server runs
-                with AUTH_DEV_LOGIN=1 outside production.
-              </p>
             </div>
           )}
         </div>
 
         <p className="mt-5 text-[12px] leading-relaxed" style={{ color: "var(--mute-2)" }}>
-          Access is limited to approved addresses. Every video run spends the host machine&apos;s
-          model subscription, so signup is closed by design.
+          Closed system. Unauthorized emails are rejected with 403 Forbidden across all pages and
+          API endpoints.
         </p>
       </div>
     </main>
+  );
+}
+
+export default function SignIn() {
+  return (
+    <Suspense>
+      <SignInInner />
+    </Suspense>
   );
 }

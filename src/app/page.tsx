@@ -1,6 +1,6 @@
+import { redirect } from "next/navigation";
 import Studio from "@/components/Studio";
 import { currentUser } from "@/lib/auth/session";
-import SignIn from "@/components/SignIn";
 import { prisma } from "@/lib/db";
 import { parseProvider, resolveProvider } from "@/lib/content/cli";
 
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const user = await currentUser();
-  if (!user) return <SignIn />;
+  if (!user) redirect("/login");
 
   const [providerRow, chosenRow] = await Promise.all([
     prisma.setting.findUnique({ where: { key: "cliProvider" } }),

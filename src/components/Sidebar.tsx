@@ -80,13 +80,56 @@ export default function Sidebar({
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPwdForm, setShowPwdForm] = useState(false);
+  const [currentPwd, setCurrentPwd] = useState("");
+  const [newPwd, setNewPwd] = useState("");
+  const [confirmPwd, setConfirmPwd] = useState("");
+  const [savingPwd, setSavingPwd] = useState(false);
+  const [pwdMsg, setPwdMsg] = useState<string | null>(null);
+
+  async function saveAccountPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (savingPwd) return;
+    if (newPwd.trim().length < 6) {
+      setError("New password must be at least 6 characters.");
+      return;
+    }
+    if (newPwd.trim() !== confirmPwd.trim()) {
+      setError("New password and confirmation do not match.");
+      return;
+    }
+    setSavingPwd(true);
+    setError(null);
+    setPwdMsg(null);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: currentPwd.trim(),
+          newPassword: newPwd.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not update password.");
+      setCurrentPwd("");
+      setNewPwd("");
+      setConfirmPwd("");
+      setShowPwdForm(false);
+      setPwdMsg("Password updated.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSavingPwd(false);
+    }
+  }
 
   async function signOut() {
     if (signingOut) return;
     setSigningOut(true);
     setError(null);
     try {
-      const res = await fetch("/api/auth/me", { method: "DELETE" });
+      const res = await fetch("/api/auth/logout", { method: "POST" });
       if (!res.ok) throw new Error();
       router.replace("/login");
       router.refresh();
@@ -186,6 +229,64 @@ export default function Sidebar({
         {/* `aria-disabled` while the request is out, for the same reason the
             voice preview uses it: a button that disables itself drops keyboard
             focus mid-action. `signOut` returns early instead. */}
+        <button
+          type="button"
+          onClick={() => {
+            setShowPwdForm((v) => !v);
+            setError(null);
+            setPwdMsg(null);
+          }}
+          className="nav-item"
+        >
+          {showPwdForm ? "Cancel Password Change" : "Change Password"}
+        </button>
+        {showPwdForm && (
+          <form onSubmit={saveAccountPassword} className="px-3 py-1.5 flex flex-col gap-2">
+            <input
+              type="password"
+              autoComplete="current-password"
+              required
+              value={currentPwd}
+              onChange={(e) => setCurrentPwd(e.target.value)}
+              placeholder="Current password"
+              className="w-full rounded-md border px-2.5 py-1.5 text-[12px] outline-none"
+              style={{ background: "var(--field)", borderColor: "var(--line)", color: "var(--ink)" }}
+            />
+            <input
+              type="password"
+              autoComplete="new-password"
+              required
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+              placeholder="New password (6+ chars)"
+              className="w-full rounded-md border px-2.5 py-1.5 text-[12px] outline-none"
+              style={{ background: "var(--field)", borderColor: "var(--line)", color: "var(--ink)" }}
+            />
+            <input
+              type="password"
+              autoComplete="new-password"
+              required
+              value={confirmPwd}
+              onChange={(e) => setConfirmPwd(e.target.value)}
+              placeholder="Confirm new password"
+              className="w-full rounded-md border px-2.5 py-1.5 text-[12px] outline-none"
+              style={{ background: "var(--field)", borderColor: "var(--line)", color: "var(--ink)" }}
+            />
+            <button
+              type="submit"
+              disabled={savingPwd || !currentPwd.trim() || newPwd.trim().length < 6}
+              className="rounded-md px-2.5 py-1.5 text-[12px] font-semibold disabled:opacity-45"
+              style={{ background: "var(--amber)", color: "var(--on-accent)" }}
+            >
+              {savingPwd ? "Updating…" : "Update Password"}
+            </button>
+          </form>
+        )}
+        {pwdMsg && (
+          <p className="px-3 text-[12px]" style={{ color: "var(--cyan)" }}>
+            {pwdMsg}
+          </p>
+        )}
         <button type="button" onClick={signOut} aria-disabled={signingOut} aria-busy={signingOut} className="nav-item">
           {signingOut ? strings.account.signingOut : strings.account.signOut}
         </button>

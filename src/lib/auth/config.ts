@@ -1,6 +1,8 @@
+import crypto from "node:crypto";
+
 /**
- * Auth configuration, read from the environment only. Nothing here is ever
- * committed: the SMTP password lives in the deployment's env file.
+ * Auth configuration, read from the environment only. Secrets live exclusively
+ * in gitignored `.env.local` / server env vars and `data/auth-users.json`.
  */
 export interface MailConfig {
   host: string;
@@ -11,15 +13,24 @@ export interface MailConfig {
   from: string;
 }
 
+export interface OtpWebhookConfig {
+  url: string;
+  secret: string | null;
+}
+
+/**
+ * Resolves SMTP settings and automatically strips spaces (and any stray brackets)
+ * from `SMTP_PASS` so 16-char Gmail App Passwords pasted as `xxxx xxxx xxxx xxxx`
+ * always authenticate cleanly.
+ */
 export function mailConfig(): MailConfig | null {
   const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
+  const pass = (process.env.SMTP_PASS ?? "").replace(/[\[\]\s]+/g, "");
   if (!user || !pass) return null;
 
   const port = Number(process.env.SMTP_PORT ?? 465);
   return {
-    // Zoho splits by datacenter: .in for accounts created in India, .com elsewhere.
-    host: process.env.SMTP_HOST?.trim() || "smtp.zoho.in",
+    host: process.env.SMTP_HOST?.trim() || "smtp.gmail.com",
     port,
     secure: port === 465,
     user,
@@ -29,54 +40,79 @@ export function mailConfig(): MailConfig | null {
 }
 
 /**
- * Who may sign in. This app spends the machine's Claude/Codex subscription on
- * every run, so an open signup on a public URL is a direct cost exposure —
- * the allowlist is the control that keeps it closed by default.
- *
- * `AUTH_ALLOWED_EMAILS` accepts exact addresses, `*@domain` wildcards, and a
- * bare `*` meaning "any address that can receive a code".
- * Unset means "only the mailbox that sends the codes", never "anyone".
+ * Optional HTTPS webhook fallback (`OTP_WEBHOOK_URL`) used if the hosting
+ * provider (e.g. InstaBox) blocks outbound SMTP ports 465/587.
  */
+export function otpWebhookConfig(): OtpWebhookConfig | null {
+  const url = process.env.OTP_WEBHOOK_URL?.trim();
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  const secret = process.env.OTP_WEBHOOK_SECRET?.trim() || null;
+  return { url, secret };
+}
+
+/**
+ * Strict closed allowlist: ONLY these two email addresses may log in or access
+ * any page / `/api/*` endpoint. Wildcards (`*`, `*@domain`) are forbidden.
+ */
+export const STRICT_APPROVED_EMAILS = [
+  "vims2023@gmail.com",
+  "01day01k@gmail.com",
+] as const;
+
+const EXACT_EMAIL_RE = /^[^\s@*]+@[^\s@*]+\.[^\s@*]{2,}$/;
+
 export function allowedEmails(): string[] {
   const raw = process.env.AUTH_ALLOWED_EMAILS?.trim();
   if (raw) {
-    return raw
+    const exact = raw
       .split(/[,\s]+/)
       .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
+      .filter((s) => EXACT_EMAIL_RE.test(s));
+    if (exact.length > 0) return [...new Set(exact)];
   }
-  const owner = process.env.SMTP_USER?.trim().toLowerCase();
-  return owner ? [owner] : [];
+  return [...STRICT_APPROVED_EMAILS];
 }
 
 export function isAllowed(email: string): boolean {
   const addr = email.trim().toLowerCase();
-  const domain = addr.split("@")[1] ?? "";
-  return allowedEmails().some(
-    (rule) =>
-      // A bare `*` opens signup to anyone who can read the code we email them.
-      // On a public URL that is a direct cost exposure, not just an auth choice.
-      rule === "*" ||
-      rule === addr ||
-      (rule.startsWith("*@") && rule.slice(2) === domain),
-  );
+  if (!EXACT_EMAIL_RE.test(addr)) return false;
+  return allowedEmails().includes(addr);
 }
 
 /**
- * Dev-only sign-in bypass: lets `/api/auth/request` hand back the generated
- * code instead of emailing it, for local development where SMTP isn't set up.
- *
- * Both conditions are required, not either: `NODE_ENV !== "production"` means
- * a production build/deploy can never take this path regardless of what env
- * vars leak into it, and `AUTH_DEV_LOGIN=1` means it stays off even in dev
- * unless someone opts in on purpose. A single flag would be a backdoor that
- * only needs one stray env var in production to open; this needs both.
+ * Resolves the HMAC-SHA256 session signing secret (`AUTH_SESSION_SECRET`).
+ * Falls back to a per-process CSPRNG secret when unset (e.g. isolated unit tests)
+ * so session cookies are NEVER signed with a predictable constant.
  */
+const globalForSecret = globalThis as unknown as { __bookreelFallbackSessionSecret?: string };
+
+export function sessionSecret(): string {
+  const configured = process.env.AUTH_SESSION_SECRET?.trim();
+  if (configured && configured.length >= 32) return configured;
+  if (!globalForSecret.__bookreelFallbackSessionSecret) {
+    globalForSecret.__bookreelFallbackSessionSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return globalForSecret.__bookreelFallbackSessionSecret;
+}
+
 export function isDevLoginEnabled(): boolean {
   return process.env.NODE_ENV !== "production" && process.env.AUTH_DEV_LOGIN === "1";
 }
 
+export class AuthError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "AuthError";
+    this.status = status;
+  }
+}
+
 export const SESSION_COOKIE = "bookreel_session";
-export const SESSION_DAYS = 30;
-export const CODE_TTL_MS = 10 * 60_000;
+export const SESSION_DAYS = 7;
+export const SESSION_TTL_SEC = SESSION_DAYS * 86_400;
+export const CODE_TTL_MS = 5 * 60_000; // 5-minute OTP expiry
 export const MAX_ATTEMPTS = 5;
+export const PASSWORD_MIN_LENGTH = 6;
+export const PASSWORD_MAX_ATTEMPTS = 5;
+export const PASSWORD_LOCKOUT_MS = 15 * 60_000;
