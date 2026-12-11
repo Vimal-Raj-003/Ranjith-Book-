@@ -26,7 +26,22 @@ function SignInInner() {
   const [note, setNote] = useState<string | null>(null);
   const [devCode, setDevCode] = useState<string | null>(null);
 
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+
+  // Sync any browser-autofilled values that populated before React hydration
+  useEffect(() => {
+    const syncAutofill = () => {
+      const domEmail = emailRef.current?.value ?? "";
+      const domPwd = passwordRef.current?.value ?? "";
+      if (domEmail) setEmail((prev) => prev || domEmail);
+      if (domPwd) setPassword((prev) => prev || domPwd);
+    };
+    syncAutofill();
+    const t = setTimeout(syncAutofill, 250);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     if (otpExpirySec <= 0 && resendCooldownSec <= 0) return;
@@ -58,27 +73,33 @@ function SignInInner() {
           "If serving over plain HTTP, set AUTH_COOKIE_SECURE=false on the server or use HTTPS.",
       );
     }
-    // Requirement 3: After login (Password or OTP), ALWAYS redirect directly to "/" (Home Page).
     router.replace("/");
     router.refresh();
   }
 
   async function handlePasswordSignIn(e: React.FormEvent) {
     e.preventDefault();
-    const cleanEmail = email.trim();
+    if (busyMode !== null) return;
+    const cleanEmail = (emailRef.current?.value ?? email).trim();
+    const cleanPassword = (passwordRef.current?.value ?? password).trim();
+    if (cleanEmail !== email) setEmail(cleanEmail);
+    if (cleanPassword !== password) setPassword(cleanPassword);
+
     if (!cleanEmail) {
       setError("Enter an authorized email address.");
+      emailRef.current?.focus();
       return;
     }
-    if (!password.trim()) {
+    if (!cleanPassword) {
       setError("Enter your password, or click 'Generate OTP (Login via Email)' below.");
+      passwordRef.current?.focus();
       return;
     }
     setBusyMode("password");
     setError(null);
     setNote(null);
     try {
-      await post("/api/auth/login", { email: cleanEmail, password });
+      await post("/api/auth/login", { email: cleanEmail, password: cleanPassword });
       await confirmSessionAndOpenDashboard();
     } catch (err) {
       setError((err as Error).message);
@@ -87,9 +108,13 @@ function SignInInner() {
   }
 
   async function handleGenerateOtp() {
-    const cleanEmail = email.trim();
+    if (busyMode !== null || resendCooldownSec > 0) return;
+    const cleanEmail = (emailRef.current?.value ?? email).trim();
+    if (cleanEmail !== email) setEmail(cleanEmail);
+
     if (!cleanEmail) {
       setError("Enter your authorized email address above before clicking Generate OTP.");
+      emailRef.current?.focus();
       return;
     }
     setBusyMode("request-otp");
@@ -118,13 +143,17 @@ function SignInInner() {
 
   async function handleVerifyOtp(e: React.FormEvent) {
     e.preventDefault();
-    const cleanEmail = email.trim();
+    if (busyMode !== null) return;
+    const cleanEmail = (emailRef.current?.value ?? email).trim();
+    const cleanCode = (codeRef.current?.value ?? code).replace(/\D/g, "").slice(0, 6);
     if (!cleanEmail) {
       setError("Enter your authorized email address.");
+      emailRef.current?.focus();
       return;
     }
-    if (code.length !== 6) {
+    if (cleanCode.length !== 6) {
       setError("Enter the 6-digit OTP sent to your email.");
+      codeRef.current?.focus();
       return;
     }
     if (otpExpirySec <= 0) {
@@ -134,7 +163,7 @@ function SignInInner() {
     setBusyMode("verify-otp");
     setError(null);
     try {
-      await post("/api/auth/verify-otp", { email: cleanEmail, code });
+      await post("/api/auth/verify-otp", { email: cleanEmail, code: cleanCode });
       await confirmSessionAndOpenDashboard();
     } catch (err) {
       setError((err as Error).message);
@@ -178,7 +207,7 @@ function SignInInner() {
           style={{ background: "var(--slab)", borderColor: "var(--line)" }}
         >
           {/* Option 1 — Sign In with Password */}
-          <form onSubmit={handlePasswordSignIn}>
+          <form onSubmit={handlePasswordSignIn} noValidate>
             <label
               htmlFor="email"
               className="mb-2 block font-mono text-[11px] uppercase tracking-[0.14em]"
@@ -188,16 +217,17 @@ function SignInInner() {
             </label>
             <input
               id="email"
+              ref={emailRef}
               type="email"
               autoComplete="email"
               autoFocus
-              required
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value);
                 if (error) setError(null);
               }}
-              placeholder="you@gmail.com"
+              onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
+              placeholder="vims2023@gmail.com"
               className={field}
               style={fieldStyle}
             />
@@ -214,7 +244,7 @@ function SignInInner() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
-                  className="font-mono text-[11px] underline underline-offset-4"
+                  className="cursor-pointer font-mono text-[11px] underline underline-offset-4"
                   style={{ color: "var(--mute)" }}
                 >
                   {showPassword ? "Hide" : "Show"}
@@ -222,6 +252,7 @@ function SignInInner() {
               </div>
               <input
                 id="password"
+                ref={passwordRef}
                 type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 value={password}
@@ -229,7 +260,8 @@ function SignInInner() {
                   setPassword(e.target.value);
                   if (error) setError(null);
                 }}
-                placeholder="Enter password"
+                onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
+                placeholder="Enter password (optional if using OTP)"
                 className={field}
                 style={fieldStyle}
               />
@@ -237,8 +269,8 @@ function SignInInner() {
 
             <button
               type="submit"
-              disabled={busy || !email.trim() || !password.trim()}
-              className="mt-4 w-full rounded-lg px-4 py-3 text-[15px] font-semibold transition-opacity disabled:opacity-40"
+              disabled={busy}
+              className="mt-4 w-full cursor-pointer rounded-lg px-4 py-3 text-[15px] font-semibold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               style={{ background: "var(--amber)", color: "var(--on-accent)" }}
             >
               {busyMode === "password" ? "Signing in…" : "Sign In with Password"}
@@ -261,13 +293,13 @@ function SignInInner() {
           <div>
             <button
               type="button"
-              disabled={busy || !email.trim() || resendCooldownSec > 0}
+              disabled={busy || resendCooldownSec > 0}
               onClick={() => void handleGenerateOtp()}
-              className="w-full rounded-lg border px-4 py-3 text-[14px] font-semibold transition-colors disabled:opacity-45"
+              className="w-full cursor-pointer rounded-lg border-2 px-4 py-3 text-[14px] font-semibold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               style={{
-                background: "var(--field)",
+                background: "color-mix(in srgb, var(--amber) 14%, var(--field))",
                 borderColor: "var(--amber)",
-                color: "var(--ink)",
+                color: "var(--amber)",
               }}
             >
               {busyMode === "request-otp"
@@ -280,7 +312,7 @@ function SignInInner() {
             </button>
 
             {otpRequested && (
-              <form onSubmit={handleVerifyOtp} className="mt-4">
+              <form onSubmit={handleVerifyOtp} className="mt-4" noValidate>
                 <div className="mb-2 flex items-center justify-between">
                   <label
                     htmlFor="code"
@@ -316,8 +348,8 @@ function SignInInner() {
 
                 <button
                   type="submit"
-                  disabled={busy || !email.trim() || code.length !== 6 || otpExpirySec <= 0}
-                  className="mt-3.5 w-full rounded-lg px-4 py-3 text-[15px] font-semibold transition-opacity disabled:opacity-40"
+                  disabled={busy || otpExpirySec <= 0}
+                  className="mt-3.5 w-full cursor-pointer rounded-lg px-4 py-3 text-[15px] font-semibold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                   style={{ background: "var(--amber)", color: "var(--on-accent)" }}
                 >
                   {busyMode === "verify-otp"
