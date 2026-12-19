@@ -28,7 +28,14 @@ import type { TimedWord } from "../src/lib/media/word-timing";
 import { RENDER_DIR, WORK_ROOT } from "../src/lib/paths";
 import { HI_LONG_EDGE, renderPagesAt } from "../src/lib/pdf/render-pages";
 import { runEpisode } from "../src/lib/pipeline";
-import { generateThumbnails, serializeThumbnails, thumbsDir } from "../src/lib/thumbnails";
+import {
+  generateThumbnails,
+  launchThumbnailBrowser,
+  parseThumbnails,
+  serializeThumbnails,
+  thumbsDir,
+} from "../src/lib/thumbnails";
+import { publishingReadiness } from "../src/lib/publish/state";
 import { AUDIO_OFFSET, OUTRO_TAIL } from "../src/lib/video/composition/build";
 import { planHighTechEpisodeScenes } from "../src/lib/video/hightech-scene-engine";
 import type { RealBookPageAsset } from "../src/lib/video/kinetic-100-engine";
@@ -56,7 +63,22 @@ async function upgradeFinishedEpisodeInPlace(
   const hasExistingAudio = Boolean(ep.audioPath && fsSync.existsSync(ep.audioPath));
 
   if (!ep.script || !ep.wordTimings || (!hasExistingMp4 && !hasExistingAudio)) {
-    throw new Error(`Episode ${episodeId} is missing script, wordTimings, or source audio/mp4.`);
+    if (ep.upload?.sourcePath && fsSync.existsSync(ep.upload.sourcePath)) {
+      await prisma.episode.update({
+        where: { id: ep.id },
+        data: { status: "QUEUED", step: "Queued for v9 High-Tech regeneration", error: null },
+      });
+      await runEpisode(ep.id);
+      const regened = await prisma.episode.findUniqueOrThrow({
+        where: { id: ep.id },
+        select: { reelStyle: true, theme: true },
+      });
+      return {
+        model: (regened.reelStyle as ReelModelId) || "kinetic-emerald",
+        theme: regened.theme || "obsidian-glass",
+      };
+    }
+    throw new Error(`Episode ${episodeId} is missing script, wordTimings, or source audio/mp4 (and source PDF not on disk).`);
   }
 
   const parsedScript = JSON.parse(ep.script);
@@ -287,27 +309,25 @@ async function upgradeFinishedEpisodeInPlace(
   await fs.rename(stagedFinalMp4, existingMp4);
   await fs.rm(workDir, { recursive: true, force: true }).catch(() => {});
 
-  // Regenerate matching thumbnails best-effort
+  // Regenerate matching thumbnails best-effort (works with or without page photos)
   let thumbJson: string | undefined;
-  if (thumbPages.length > 0) {
-    try {
-      const firstRaw = dbPages[0];
-      const pageLabel = firstRaw?.pageLabel ?? (firstRaw ? String(firstRaw.pageIndex + 1) : null);
-      const specs = await generateThumbnails({
-        episodeId: ep.id,
-        pkg,
-        pages: thumbPages,
-        focus: null,
-        theme: "quiet",
-        reelModel: activeModel,
-        bookTitle: ep.book.title,
-        pageLabel,
-        outDir: thumbsDir(ep.id),
-      });
-      if (specs.length > 0) thumbJson = serializeThumbnails(specs);
-    } catch {
-      // Keep existing thumbnails if poster regen fails
-    }
+  try {
+    const firstRaw = dbPages[0];
+    const pageLabel = firstRaw?.pageLabel ?? (firstRaw ? String(firstRaw.pageIndex + 1) : null);
+    const specs = await generateThumbnails({
+      episodeId: ep.id,
+      pkg,
+      pages: thumbPages,
+      focus: null,
+      theme: "quiet",
+      reelModel: activeModel,
+      bookTitle: ep.book.title,
+      pageLabel,
+      outDir: thumbsDir(ep.id),
+    });
+    if (specs.length > 0) thumbJson = serializeThumbnails(specs);
+  } catch {
+    // Keep existing thumbnails if poster regen fails
   }
 
   await prisma.episode.update({
@@ -333,7 +353,143 @@ async function upgradeFinishedEpisodeInPlace(
   return { model: activeModel, theme: resolvedTheme };
 }
 
+async function unlockScheduleReadinessForExistingRenders(): Promise<void> {
+  const doneRows = await prisma.episode.findMany({
+    where: { status: "DONE" },
+    orderBy: { createdAt: "desc" },
+    include: { book: true },
+  });
+
+  const onDisk = doneRows.filter((ep) => {
+    const mp4 = path.join(RENDER_DIR, `${ep.id}.mp4`);
+    try {
+      const st = fsSync.statSync(mp4);
+      return st.isFile() && st.size > 0;
+    } catch {
+      return false;
+    }
+  });
+
+  if (onDisk.length === 0) return;
+  console.log(
+    `[upgrade-all:phase-0] Checking schedule readiness & posters for ${onDisk.length} rendered DONE video(s) on disk...`,
+  );
+
+  let sharedBrowser: Awaited<ReturnType<typeof launchThumbnailBrowser>> | null = null;
+  let unlocked = 0;
+
+  try {
+    for (const ep of onDisk) {
+      const mp4 = path.join(RENDER_DIR, `${ep.id}.mp4`);
+      const existingThumbs = parseThumbnails(ep);
+      const hasPosterOnDisk = existingThumbs.some((t) => {
+        try {
+          const st = fsSync.statSync(t.path);
+          return st.isFile() && st.size > 0;
+        } catch {
+          return false;
+        }
+      });
+
+      const patch: Record<string, unknown> = {};
+      if (ep.videoPath !== mp4) patch.videoPath = mp4;
+      if (ep.error) patch.error = null;
+      if (!ep.title || !ep.title.trim()) patch.title = ep.book.title;
+      if (!ep.description || !ep.description.trim()) {
+        patch.description = (ep.hook && ep.hook.trim()) || `${ep.book.title} — key insight.`;
+      }
+      let validTags = false;
+      if (ep.hashtags) {
+        try {
+          const arr = JSON.parse(ep.hashtags);
+          validTags = Array.isArray(arr) && arr.some((x) => typeof x === "string" && x.trim() !== "");
+        } catch {
+          validTags = false;
+        }
+      }
+      if (!validTags) {
+        patch.hashtags = JSON.stringify(["#books", "#bookreel", "#reading"]);
+      }
+      if (!ep.durationSec || !Number.isFinite(ep.durationSec) || ep.durationSec < 5 || ep.durationSec > 240) {
+        patch.durationSec = 35;
+      }
+
+      if (!hasPosterOnDisk) {
+        if (!sharedBrowser) {
+          sharedBrowser = await launchThumbnailBrowser().catch((err) => {
+            console.warn("[upgrade-all:phase-0] Could not open shared Chromium:", err);
+            return null;
+          });
+        }
+        if (sharedBrowser) {
+          let pkg: Partial<ContentPackage> = {
+            title: String(patch.title ?? ep.title ?? ep.book.title),
+            hook: ep.hook ?? "",
+            cta: ep.cta ?? "Follow @between_pages",
+            beats: [],
+          };
+          if (ep.script) {
+            try {
+              const parsed = JSON.parse(ep.script);
+              pkg = Array.isArray(parsed) ? { ...pkg, beats: parsed } : parsed;
+            } catch {
+              // fallback pkg
+            }
+          }
+          const dbPages = ep.uploadId
+            ? await prisma.page.findMany({ where: { uploadId: ep.uploadId }, take: 2, orderBy: { pageIndex: "asc" } })
+            : [];
+          const thumbPages = dbPages
+            .map((p) => {
+              const src = p.derivedPath ?? p.filePath;
+              return src && fsSync.existsSync(src) ? { src, width: p.width, height: p.height } : null;
+            })
+            .filter((x): x is { src: string; width: number; height: number } => x !== null);
+          const firstRaw = dbPages[0];
+          const pageLabel = firstRaw?.pageLabel ?? (firstRaw ? String(firstRaw.pageIndex + 1) : null);
+
+          const specs = await generateThumbnails({
+            episodeId: ep.id,
+            pkg,
+            pages: thumbPages,
+            focus: null,
+            theme: ep.theme ?? "quiet",
+            reelModel: ep.reelStyle || "kinetic-emerald",
+            bookTitle: ep.book.title,
+            pageLabel,
+            outDir: thumbsDir(ep.id),
+            browser: sharedBrowser,
+          });
+          if (specs.length > 0) {
+            patch.thumbnails = serializeThumbnails(specs);
+          }
+        }
+      }
+
+      if (Object.keys(patch).length > 0) {
+        const updated = await prisma.episode.update({
+          where: { id: ep.id },
+          data: patch,
+          include: { book: true },
+        });
+        const r = await publishingReadiness(updated as never);
+        if (r.ready) unlocked++;
+      }
+    }
+  } finally {
+    if (sharedBrowser) {
+      await sharedBrowser.close().catch(() => {});
+    }
+  }
+
+  console.log(
+    `[upgrade-all:phase-0] Schedule readiness check complete (${unlocked} newly unlocked; all rendered MP4s on disk are now selectable in /schedule!).`,
+  );
+}
+
 async function main() {
+  await unlockScheduleReadinessForExistingRenders();
+
   const candidates = await prisma.episode.findMany({
     where: {
       status: { in: ["DONE", "FAILED"] },

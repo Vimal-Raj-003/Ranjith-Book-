@@ -1,6 +1,8 @@
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type LaunchOptions } from "playwright-core";
 import type { ContentPackage } from "../content/schema";
 import { ASPECTS, VARIANTS, type ThumbFocus, type ThumbPage, type ThumbSpec } from "./types";
 import { clean, stripEmoji } from "./text";
@@ -43,6 +45,119 @@ let partSeq = 0;
 function warn(message: string, err?: unknown): void {
   const detail = err instanceof Error ? err.message : err === undefined ? "" : String(err);
   console.warn(`[thumbnails] ${message}${detail ? `: ${detail}` : ""}`);
+}
+
+const LINUX_CONTAINER_ARGS = [
+  "--no-sandbox",
+  "--disable-setuid-sandbox",
+  "--disable-dev-shm-usage",
+];
+
+function findChromeInTree(rootDir: string, depth = 0): string | null {
+  if (depth > 5 || !fsSync.existsSync(rootDir)) return null;
+  let entries: fsSync.Dirent[] = [];
+  try {
+    entries = fsSync.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    const full = path.join(rootDir, entry.name);
+    if (
+      entry.isFile() &&
+      (entry.name === "chrome-headless-shell" ||
+        entry.name === "chrome" ||
+        entry.name === "chromium")
+    ) {
+      try {
+        fsSync.accessSync(full, fsSync.constants.X_OK);
+        return full;
+      } catch {
+        // Not executable
+      }
+    }
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      const hit = findChromeInTree(path.join(rootDir, entry.name), depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve Playwright Chromium launch options with fallback to system Chromium
+ * (`/usr/bin/chromium`, `/usr/bin/google-chrome`) or HyperFrames' downloaded
+ * `chrome-headless-shell` on Linux VMs / containers where `npx playwright install`
+ * was not separately executed.
+ */
+export function resolveThumbnailChromiumLaunchOptions(): LaunchOptions {
+  const envExec =
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?.trim() ||
+    process.env.CHROME_PATH?.trim();
+  if (envExec && fsSync.existsSync(envExec)) {
+    return {
+      executablePath: envExec,
+      timeout: NAV_TIMEOUT_MS,
+      ...(process.platform === "linux" ? { args: LINUX_CONTAINER_ARGS } : {}),
+    };
+  }
+
+  try {
+    const builtIn = chromium.executablePath();
+    if (builtIn && fsSync.existsSync(builtIn)) {
+      return {
+        timeout: NAV_TIMEOUT_MS,
+        ...(process.platform === "linux" ? { args: LINUX_CONTAINER_ARGS } : {}),
+      };
+    }
+  } catch {
+    // Fall through to system / HyperFrames browser discovery
+  }
+
+  if (process.platform !== "win32") {
+    const systemCandidates = [
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/google-chrome-stable",
+      "/usr/bin/google-chrome",
+      "/snap/bin/chromium",
+    ];
+    for (const candidate of systemCandidates) {
+      if (fsSync.existsSync(candidate)) {
+        return {
+          executablePath: candidate,
+          args: LINUX_CONTAINER_ARGS,
+          timeout: NAV_TIMEOUT_MS,
+        };
+      }
+    }
+
+    const home = os.homedir();
+    const hfRoots = [
+      process.env.HYPERFRAMES_CACHE_DIR ? path.join(process.env.HYPERFRAMES_CACHE_DIR, "chrome") : "",
+      path.join(home, ".bookreel-hf-cache", "chrome"),
+      path.join(home, ".cache", "hyperframes", "chrome"),
+      "/tmp/bookreel-hf-cache/chrome",
+    ].filter(Boolean);
+    for (const root of hfRoots) {
+      const hit = findChromeInTree(root);
+      if (hit) {
+        return {
+          executablePath: hit,
+          args: LINUX_CONTAINER_ARGS,
+          timeout: NAV_TIMEOUT_MS,
+        };
+      }
+    }
+  }
+
+  return { timeout: NAV_TIMEOUT_MS };
+}
+
+export async function launchThumbnailBrowser(): Promise<Browser> {
+  return chromium.launch(resolveThumbnailChromiumLaunchOptions());
 }
 
 /** Read one page image as a data URI. A missing or unreadable file is not an
@@ -126,6 +241,8 @@ export async function generateThumbnails(opts: {
    */
   headline?: string | null;
   outDir: string;
+  /** Optional shared Chromium instance for fast batch poster generation. */
+  browser?: Browser | null;
 }): Promise<ThumbSpec[]> {
   const pkg = opts.pkg ?? {};
   const pages = Array.isArray(opts.pages) ? opts.pages : [];
@@ -180,13 +297,18 @@ export async function generateThumbnails(opts: {
   }
 
   let browser: Browser;
-  try {
-    browser = await chromium.launch({ timeout: NAV_TIMEOUT_MS });
-  } catch (err) {
-    // A missing or broken Chromium is an environment problem, and an
-    // environment problem must not cost the operator their video.
-    warn("could not launch Chromium; skipping thumbnails", err);
-    return [];
+  const ownsBrowser = !opts.browser;
+  if (opts.browser) {
+    browser = opts.browser;
+  } else {
+    try {
+      browser = await launchThumbnailBrowser();
+    } catch (err) {
+      // A missing or broken Chromium is an environment problem, and an
+      // environment problem must not cost the operator their video.
+      warn("could not launch Chromium; skipping thumbnails", err);
+      return [];
+    }
   }
 
   const specs: ThumbSpec[] = [];
@@ -269,7 +391,9 @@ export async function generateThumbnails(opts: {
       }
     }
   } finally {
-    await browser.close().catch(() => {});
+    if (ownsBrowser) {
+      await browser.close().catch(() => {});
+    }
   }
 
   return specs;

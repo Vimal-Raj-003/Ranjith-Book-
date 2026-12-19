@@ -1,5 +1,6 @@
 /** Explicit page actions delegate to BookReel's existing publishing implementations. */
 import { prisma } from "@/lib/db";
+import { strictEpisodeWhere } from "@/lib/episodes/visibility";
 import { publishingEnabled } from "@/lib/publish/execution";
 import { startBrowserPublish } from "@/lib/publish/browser/run";
 import { startYouTubePublish } from "@/lib/publish/youtube/run";
@@ -15,7 +16,8 @@ import type { BulkItem, BulkResult, Platform } from "./board-types";
 
 export async function jobAction(userId:string,id:string,action:string,body:Record<string,unknown>={},options:RunScheduleOptions={}) {
   await recoverInterruptedBrowserJobs();
-  const job=await prisma.publishJob.findFirst({where:{id,episode:{userId}}});if(!job)refuse("Post not found.",404);
+  const epScope = await strictEpisodeWhere(userId);
+  const job=await prisma.publishJob.findFirst({where:{id,episode:epScope}});if(!job)refuse("Post not found.",404);
   const j=job!, platform=j.platform as Platform;
   const slot=await prisma.scheduleSlot.findFirst({where:{publishJobId:id}});
   const plan=slot?await ownedPlan(userId,slot.scheduleId):null;

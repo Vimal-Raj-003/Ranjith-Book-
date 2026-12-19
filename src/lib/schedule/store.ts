@@ -21,6 +21,7 @@
  */
 import type { PublishJob, WeeklySchedule } from "@prisma/client";
 import { prisma, assertModels } from "@/lib/db";
+import { isSharedWorkspaceOperator, ownsForPublish, strictScheduleWhere } from "@/lib/episodes/visibility";
 import { AppError } from "@/lib/errors";
 import { loadPublishRequest } from "@/lib/publish/state";
 import type { PublishRequest } from "@/lib/publish/contract";
@@ -183,7 +184,8 @@ async function viewOf(schedule: WeeklySchedule): Promise<ScheduleView> {
 export async function scheduleView(userId: string, uploadId: string): Promise<ScheduleResponse> {
   requireScheduleModels();
   await recoverInterruptedBrowserJobs().catch(() => 0);
-  const schedule = await prisma.weeklySchedule.findFirst({ where: { uploadId, userId }, orderBy: { createdAt: "desc" } });
+  const schedScope = await strictScheduleWhere(userId);
+  const schedule = await prisma.weeklySchedule.findFirst({ where: { uploadId, ...schedScope }, orderBy: { createdAt: "desc" } });
   if (!schedule) return { schedule: null };
   const view = await viewOf(schedule);
   // A restart loses the due-runner's timer; reading an active Instagram schedule re-arms it, so the
@@ -205,8 +207,9 @@ export async function episodeSlotView(userId: string, episodeId: string): Promis
   requireScheduleModels();
   const slots = await prisma.scheduleSlot.findMany({ where: { episodeId, controlState: "active" } });
   if (slots.length === 0) return { slot: null };
+  const schedScope = await strictScheduleWhere(userId);
   const schedule = await prisma.weeklySchedule.findFirst({
-    where: { id: { in: slots.map((s) => s.scheduleId) }, userId, status: "active" },
+    where: { id: { in: slots.map((s) => s.scheduleId) }, ...schedScope, status: "active" },
     orderBy: { createdAt: "desc" },
   });
   // Both platforms share the same instant for a video, so which slot is returned only decides the
@@ -239,9 +242,10 @@ export async function saveDraft(userId: string, body: unknown): Promise<Schedule
   const input = body as Record<string, unknown>;
 
   if (typeof input.uploadId !== "string" || input.uploadId === "") throw badBody("Say which book this schedule is for.");
+  const operator = await isSharedWorkspaceOperator(userId);
   const upload = await prisma.upload.findUnique({ where: { id: input.uploadId }, select: { id: true, userId: true } });
   // Another account's book is "not found", not "forbidden": whether it exists is not theirs to learn.
-  if (!upload || (upload.userId && upload.userId !== userId)) throw new AppError("not_found", "Not found", 404);
+  if (!upload || (!operator && upload.userId && upload.userId !== userId)) throw new AppError("not_found", "Not found", 404);
 
   const timezone = input.timezone === undefined || input.timezone === null ? DEFAULT_TIMEZONE : input.timezone;
   if (!isValidTimeZone(timezone)) throw badBody("That time zone is not recognised.");
@@ -296,7 +300,7 @@ export async function saveDraft(userId: string, body: unknown): Promise<Schedule
   for (const id of videoIds) {
     const e = byId.get(id);
     if (!e || e.uploadId !== upload.id) problems.push("A selected video is not part of this book.");
-    else if (e.userId !== userId) problems.push(`${label(e)} does not belong to this account, so it cannot be posted from here.`);
+    else if (!(await ownsForPublish(e, userId))) problems.push(`${label(e)} does not belong to this account, so it cannot be posted from here.`);
     else if (!isFinished(e)) problems.push(`${label(e)} is not a finished video yet.`);
   }
   if (problems.length > 0) throw badBody(joinProblems([...new Set(problems)]));
@@ -353,7 +357,7 @@ export interface ActivateOptions extends RunScheduleOptions {
 
 export async function controlSchedule(userId: string, scheduleId: string, action: unknown, options: ActivateOptions = {}): Promise<ScheduleResponse> {
   const schedule = await prisma.weeklySchedule.findUnique({ where: { id: scheduleId } });
-  if (!schedule || schedule.userId !== userId) throw new AppError("not_found", "Not found", 404);
+  if (!schedule || !(await ownsForPublish(schedule, userId))) throw new AppError("not_found", "Not found", 404);
   if (action === "retry" && !options.acknowledgeRetry) throw new AppError("check_platform", "Check the platform for existing drafts or schedules before retrying.", 409);
   if (action === "resume" || action === "retry") {
     if (schedule.status === "cancelled") throw badBody("A cancelled schedule cannot resume. Create a new draft.");
@@ -376,7 +380,7 @@ export async function controlSchedule(userId: string, scheduleId: string, action
 export async function activateSchedule(userId: string, scheduleId: string, options: ActivateOptions = {}): Promise<ScheduleResponse> {
   requireScheduleModels();
   const schedule = await prisma.weeklySchedule.findUnique({ where: { id: scheduleId } });
-  if (!schedule || schedule.userId !== userId) throw new AppError("not_found", "Not found", 404);
+  if (!schedule || !(await ownsForPublish(schedule, userId))) throw new AppError("not_found", "Not found", 404);
   if (schedule.status === "cancelled") throw badBody("A cancelled schedule cannot resume. Create a new draft.");
 
   // Already being worked on in this process: say so rather than queueing a second pass.
@@ -421,7 +425,7 @@ export async function activateSchedule(userId: string, scheduleId: string, optio
         ? alreadyPostedInstagram(await instagramJob(slot.episodeId))
         : alreadyThere(await youtubeJob(slot.episodeId), slot.assignedAt, schedule.timezone);
     if (there && !(options.acknowledgeRetry && slot.status === "failed")) continue;
-    if (!e || (!schedule.boardGrid && e.uploadId !== schedule.uploadId) || e.userId !== userId || !isFinished(e)) {
+    if (!e || (!schedule.boardGrid && e.uploadId !== schedule.uploadId) || !(await ownsForPublish(e, userId)) || !isFinished(e)) {
       problems.push(`${name} is no longer a finished video of this book.`);
     }
     const lead = slot.platform === "instagram" ? 20 * 60_000 : MIN_SCHEDULE_LEAD_MS;

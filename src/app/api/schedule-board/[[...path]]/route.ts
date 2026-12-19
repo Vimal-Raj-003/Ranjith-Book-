@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/session";
 import { errorBody, errorStatus } from "@/lib/errors";
 import { prisma } from "@/lib/db";
+import { strictEpisodeWhere } from "@/lib/episodes/visibility";
 import { boardView, generatedVideos, listBoardPlans } from "@/lib/schedule/board-read";
 import { boardAction, boardSlotAction, createBoardPlan, editBoardSlot, refuse, updateBoardSettings } from "@/lib/schedule/board-store";
 import { bulkPublish, jobAction, retryBoardPlan } from "@/lib/schedule/board-publish";
@@ -19,7 +20,8 @@ async function handle(req:Request,ctx:Context) {
       if(!id)return NextResponse.json({schedules:await listBoardPlans(user.id)});
       if(id==="videos")return NextResponse.json(await generatedVideos(user.id,{ids:url.searchParams.has("ids")?url.searchParams.get("ids")!.split(","):undefined,page:Number(url.searchParams.get("page")||1),pageSize:Number(url.searchParams.get("pageSize")||12),q:url.searchParams.get("q")??undefined}));
       if(id==="history"){
-        const episodeId=url.searchParams.get("episodeId");if(!episodeId||!await prisma.episode.findFirst({where:{id:episodeId,userId:user.id},select:{id:true}}))refuse("Video not found.",404);
+        const epScope = await strictEpisodeWhere(user.id);
+        const episodeId=url.searchParams.get("episodeId");if(!episodeId||!await prisma.episode.findFirst({where:{id:episodeId,...epScope},select:{id:true}}))refuse("Video not found.",404);
         const attempts=await prisma.publishAttempt.findMany({where:{episodeId:episodeId!},orderBy:{startedAt:"desc"},take:100});
         return NextResponse.json({attempts});
       }

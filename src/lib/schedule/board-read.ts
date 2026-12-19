@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { PublishJob, ScheduleSlot, WeeklySchedule } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { strictEpisodeWhere, strictScheduleWhere } from "@/lib/episodes/visibility";
 import { publishingReadiness } from "@/lib/publish/state";
 import { AppError } from "@/lib/errors";
 import { RENDER_DIR, WORK_ROOT } from "@/lib/paths";
@@ -22,7 +23,8 @@ export const planName = (s: WeeklySchedule) => s.name || `Week of ${s.weekStart.
 export const planWindows = (s: WeeklySchedule): TimeWindow[] => json(s.windowsJson, DEFAULT_WINDOWS);
 export const perDay = (s: WeeklySchedule) => Math.max(1, json<string[]>(s.timeSlots, []).length);
 export async function ownedPlan(userId: string, id: string) {
-  const s = await prisma.weeklySchedule.findFirst({ where: { id, userId } });
+  const scope = await strictScheduleWhere(userId);
+  const s = await prisma.weeklySchedule.findFirst({ where: { id, ...scope } });
   if (!s) throw new AppError("not_found", "Schedule not found.", 404);
   return s;
 }
@@ -71,7 +73,8 @@ export function platformState(platform: Platform, job: PublishJob | undefined, s
 }
 
 export async function generatedVideos(userId: string, opts: {ids?: string[]; page?: number; pageSize?: number; q?: string} = {}): Promise<VideoPage & {engines: Record<Platform,{api:boolean;account:string|null}>}> {
-  const episodes = await prisma.episode.findMany({where:{userId,status:"DONE",videoPath:{not:null}, ...(opts.ids ? {id:{in:opts.ids.slice(0,100)}} : {})},include:{book:true,publishJobs:true},orderBy:{createdAt:"desc"}});
+  const [epScope, schedScope] = await Promise.all([strictEpisodeWhere(userId), strictScheduleWhere(userId)]);
+  const episodes = await prisma.episode.findMany({where:{...epScope,status:"DONE",videoPath:{not:null}, ...(opts.ids ? {id:{in:opts.ids.slice(0,100)}} : {})},include:{book:true,publishJobs:true},orderBy:{createdAt:"desc"}});
   // This is the publish picker, not episode history. Filter before pagination
   // and selection counts, using the same assets/readiness rules as publishing.
   const checked = await Promise.all(episodes.map(async e => {
@@ -80,7 +83,7 @@ export async function generatedVideos(userId: string, opts: {ids?: string[]; pag
     return {episode:e,ready,hasRender:!!render?.isFile() && render.size>0};
   }));
   const eligible = checked.filter(e=>e.ready.ready && e.hasRender);
-  const schedules = await prisma.weeklySchedule.findMany({where:{userId,status:{not:"cancelled"}}});
+  const schedules = await prisma.weeklySchedule.findMany({where:{...schedScope,status:{not:"cancelled"}}});
   const allSlots = await prisma.scheduleSlot.findMany({where:{scheduleId:{in:schedules.map(s=>s.id)},episodeId:{in:eligible.map(e=>e.episode.id)},controlState:{not:"cancelled"}},orderBy:{assignedAt:"asc"}});
   const items: GeneratedVideo[] = await Promise.all(eligible.map(async ({episode:e,ready}) => {
     const slot = allSlots.find(s=>s.episodeId===e.id && s.platform === "youtube") ?? allSlots.find(s=>s.episodeId===e.id);
@@ -105,9 +108,10 @@ export async function generatedVideos(userId: string, opts: {ids?: string[]; pag
 }
 
 export async function listBoardPlans(userId:string) {
-  const plans = await prisma.weeklySchedule.findMany({where:{userId},orderBy:{createdAt:"desc"}});
+  const [epScope, schedScope] = await Promise.all([strictEpisodeWhere(userId), strictScheduleWhere(userId)]);
+  const plans = await prisma.weeklySchedule.findMany({where:{...schedScope},orderBy:{createdAt:"desc"}});
   const slots = await prisma.scheduleSlot.findMany({where:{scheduleId:{in:plans.map(s=>s.id)}}});
-  const jobs = await prisma.publishJob.findMany({where:{id:{in:slots.flatMap(s=>s.publishJobId?[s.publishJobId]:[])},episode:{userId}}});
+  const jobs = await prisma.publishJob.findMany({where:{id:{in:slots.flatMap(s=>s.publishJobId?[s.publishJobId]:[])},episode:epScope}});
   const receipts = await prisma.publishAttempt.findMany({where:{jobId:{in:jobs.map(j=>j.id)},status:{in:["SCHEDULED","PUBLISHED"]},finishedAt:{not:null}},orderBy:{finishedAt:"asc"}});
   return plans.map(s=>{
     const cells=slots.filter(t=>t.scheduleId===s.id);
@@ -129,12 +133,12 @@ export async function listBoardPlans(userId:string) {
 }
 
 export async function boardView(userId:string,id:string):Promise<ScheduleView> {
-  const s = await ownedPlan(userId,id);
+  const [s, epScope, schedScope] = await Promise.all([ownedPlan(userId,id), strictEpisodeWhere(userId), strictScheduleWhere(userId)]);
   const [rows,jobs,otherPlans] = await Promise.all([
     prisma.scheduleSlot.findMany({where:{scheduleId:id},orderBy:{position:"asc"}}),
-    prisma.publishJob.findMany({where:{episode:{userId}}}),prisma.weeklySchedule.findMany({where:{userId,id:{not:id},status:{in:["draft","active","paused"]}}})]);
+    prisma.publishJob.findMany({where:{episode:epScope}}),prisma.weeklySchedule.findMany({where:{...schedScope,id:{not:id},status:{in:["draft","active","paused"]}}})]);
   // Candidates span the entire library, not only the first gallery page.
-  const episodeRows = await prisma.episode.findMany({where:{userId,status:"DONE"},include:{book:true}});
+  const episodeRows = await prisma.episode.findMany({where:{...epScope,status:"DONE"},include:{book:true}});
   const foreign = await prisma.scheduleSlot.findMany({where:{scheduleId:{in:otherPlans.map(p=>p.id)},controlState:{not:"cancelled"},episodeId:{not:""}}});
   const ready = new Map(await Promise.all(episodeRows.map(async e=>[e.id,await publishingReadiness(e)] as const)));
   const candidates:Candidate[]=[], unavailable:ScheduleView["unavailable"]=[];

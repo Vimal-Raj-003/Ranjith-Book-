@@ -2,6 +2,7 @@
 import { randomInt } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { strictEpisodeWhere, strictScheduleWhere } from "@/lib/episodes/visibility";
 import { AppError } from "@/lib/errors";
 import { loadPublishRequest } from "@/lib/publish/state";
 import { publishingEnabled } from "@/lib/publish/execution";
@@ -41,9 +42,10 @@ export async function createBoardPlan(userId:string,body:Body) {
   if(!Array.isArray(body.creationIds)||body.creationIds.some(id=>typeof id!=="string"))refuse("Choose videos from Generated videos (an empty selection creates an empty draft).");
   const ids=[...new Set((body.creationIds as string[]).map(id=>id.trim()).filter(Boolean))];
   const selected:string[]=[],warnings=[...s.plan.warnings];
-  const existingPlans=await prisma.weeklySchedule.findMany({where:{userId,status:{not:"cancelled"}},select:{id:true}});
+  const [epScope, schedScope] = await Promise.all([strictEpisodeWhere(userId), strictScheduleWhere(userId)]);
+  const existingPlans=await prisma.weeklySchedule.findMany({where:{...schedScope,status:{not:"cancelled"}},select:{id:true}});
   for(const id of ids){
-    const e=await prisma.episode.findFirst({where:{id,userId,status:"DONE"},include:{publishJobs:true}});
+    const e=await prisma.episode.findFirst({where:{id,...epScope,status:"DONE"},include:{publishJobs:true}});
     const busy=e?.publishJobs.find(j=>publishingEnabled(j.platform as "youtube"|"instagram")&&!platformState(j.platform as "youtube"|"instagram",j).canPublish);
     const reserved=await prisma.scheduleSlot.findFirst({where:{episodeId:id,scheduleId:{in:existingPlans.map(s=>s.id)},platform:{in:platforms.filter(p=>publishingEnabled(p))},controlState:{not:"cancelled"}}});
     if(!e||busy||reserved){warnings.push(`${e?.title??"A selected video"}: ${reserved?"already in another schedule":busy?"already has a post or needs review":"not a finished video you own"}. Nothing was put in its place.`);continue;}

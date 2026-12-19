@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { visibleTo } from "@/lib/episodes/visibility";
+import { isSharedWorkspaceOperator, visibleTo } from "@/lib/episodes/visibility";
 import { parseThumbnails } from "@/lib/thumbnails/store";
 import { posterFields, publicThumbs, type PublicThumb } from "@/lib/episode-view";
 import type { AttemptIdentity } from "./attempt-groups";
@@ -39,6 +39,7 @@ export interface EpisodeListItem extends AttemptIdentity {
  * the operator's own library.
  */
 export async function listEpisodes(userId: string): Promise<EpisodeListItem[]> {
+  await isSharedWorkspaceOperator(userId);
   const rows = await prisma.episode.findMany({
     where: visibleTo(userId),
     orderBy: { createdAt: "desc" },

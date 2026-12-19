@@ -9,6 +9,7 @@ import {
   sessionSecret,
 } from "./config";
 import { signSessionToken, verifySessionToken } from "./token";
+import { registerSharedOperator } from "../episodes/visibility";
 
 export interface SessionUser {
   id: string;
@@ -31,6 +32,7 @@ export async function createSession(userId: string, userEmail?: string) {
   if (!email || !isAllowed(email)) {
     throw new AppError("forbidden", "This email is not authorized for BookReel.", 403);
   }
+  registerSharedOperator(userId, email);
 
   const sid = crypto.randomBytes(24).toString("base64url");
   const { token, expiresAt } = await signSessionToken(
@@ -77,6 +79,7 @@ export async function currentUser(): Promise<SessionUser | null> {
     return null;
   }
 
+  registerSharedOperator(session.user.id, session.user.email);
   return { id: session.user.id, email: session.user.email, name: session.user.name };
 }
 

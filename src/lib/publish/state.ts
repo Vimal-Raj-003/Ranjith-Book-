@@ -28,7 +28,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma, assertModels } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { RENDER_DIR } from "@/lib/paths";
-import { visibleTo } from "@/lib/episodes/visibility";
+import { isSharedWorkspaceOperator, ownsForPublish, visibleTo } from "@/lib/episodes/visibility";
 import { pickPoster, pickPosterFor } from "@/lib/thumbnails/choose";
 import { thumbUrl } from "@/lib/thumbnails/url";
 import { parseThumbnails } from "@/lib/thumbnails/store";
@@ -245,6 +245,7 @@ type EpisodeRow = {
 };
 
 async function loadEpisode(userId: string, episodeId: string): Promise<EpisodeRow> {
+  await isSharedWorkspaceOperator(userId);
   // The same rule the library lists by, read from `episodes/visibility.ts`
   // rather than spelled out again. `userId` alone matches nothing for an
   // episode with no owner, and most of this operator's library has none.
@@ -565,7 +566,7 @@ export async function publishView(
     readiness,
     platforms,
     // Strict, not `canSee`. See the note on `PublishView.owned`.
-    owned: row.userId === userId,
+    owned: await ownsForPublish(row, userId),
   };
 }
 
@@ -595,7 +596,7 @@ export async function publishView(
 export async function loadEpisodeForPublish(userId: string, episodeId: string): Promise<EpisodeRow> {
   const row = await prisma.episode.findUnique({ where: { id: episodeId }, select: EPISODE_FIELDS });
   if (!row) throw new AppError("not_found", "Not found", 404);
-  if (row.userId !== userId) {
+  if (!(await ownsForPublish(row, userId))) {
     throw new AppError(
       "not_owned",
       row.userId === null
@@ -867,6 +868,7 @@ export async function storeGeneratedPlatform(
 /** Everything a regenerate needs about the episode, loaded through the visibility rule. */
 export async function loadForRegenerate(userId: string, episodeId: string) {
   requirePublishModel();
+  await isSharedWorkspaceOperator(userId);
   const row = await prisma.episode.findFirst({
     where: { id: episodeId, ...visibleTo(userId) },
     select: {
