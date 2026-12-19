@@ -21,6 +21,13 @@ import type { BeatAudio } from "../media/tts";
 import type { TimedWord } from "../media/word-timing";
 import type { BespokeBeatScene } from "./bespoke-scene-director";
 import type { FourStyleBeatAsset } from "./four-style-visual-engine";
+import {
+  buildDeterministicBeatSpec,
+  renderHighTechPureCodeScene,
+  selectSemanticModuleForBeat,
+  type HighTechBeatSpec,
+  type HighTechModuleKind,
+} from "./hightech-scene-engine";
 import type { RealBookPageAsset } from "./kinetic-100-engine";
 import type { ReelModelId } from "./reel-models";
 import type { Scene, SceneIcon } from "./scenes/types";
@@ -35,6 +42,8 @@ export interface ProMotionBuildInput {
   enrichedVisuals?: Map<number, EnrichedBeatVisual>;
   bespokeScenes?: Map<number, BespokeBeatScene>;
   fourStyleVisuals?: Map<number, FourStyleBeatAsset>;
+  highTechScenes?: Map<number, HighTechBeatSpec>;
+  excludeThemes?: string[];
   channelHandle?: string | null;
   pkg: ContentPackage;
   beats: BeatAudio[];
@@ -482,25 +491,28 @@ const THEME_WORLDS: Readonly<Record<string, ThemeWorldPalette>> = {
 };
 
 const THEME_CONTENT_KEYWORDS: ReadonlyArray<{ id: string; re: RegExp }> = [
-  { id: "marginalia", re: /\b(note|read|write|memory|word|book|author|history|classic|habit|journal)\b/i },
-  { id: "blueprint", re: /\b(math|calculate|system|structure|logic|method|process|number|digit|architect|rule)\b/i },
-  { id: "spotlight", re: /\b(story|stage|emotion|fear|drama|unpleasant|interrupt|attention|color|bright)\b/i },
-  { id: "academia", re: /\b(study|exam|test|student|learn|school|university|research|professor|theory)\b/i },
-  { id: "editorial", re: /\b(truth|myth|fail|wrong|mistake|stop|cramming|practice|intention|versus)\b/i },
-  { id: "dossier", re: /\b(question|evidence|witness|fake|detective|destroy|crime|proof|trial|experiment)\b/i },
-  { id: "storybook", re: /\b(child|children|kid|grow|age|evolve|nature|life|movement|sense)\b/i },
-  { id: "neon", re: /\b(voice|inner|dream|imagine|imagery|creative|artist|illusion|mind)\b/i },
-  { id: "terminal", re: /\b(brain|glitch|multitask|signal|neural|overload|information|data|speed)\b/i },
-  { id: "atelier", re: /\b(art|object|physical|concrete|craft|build|hand|touch|room|design)\b/i },
-  { id: "quiet", re: /\b(calm|focus|clarity|simple|minimal|peace|pause|quiet|less)\b/i },
+  { id: "obsidian-glass", re: /\b(brain|neural|pathway|signal|voice|inner|mind|circuit|digital|system|future)\b/i },
+  { id: "clean-emerald", re: /\b(habit|action|growth|decision|fast|replace|counter|momentum|win|daily)\b/i },
+  { id: "blueprint", re: /\b(math|calculate|structure|logic|method|process|number|digit|architect|rule|spatial)\b/i },
+  { id: "clean-coral", re: /\b(trap|mistake|fail|wrong|stop|urgent|excuse|color|bright|warning|cost)\b/i },
+  { id: "clean-violet", re: /\b(focus|attention|memory|study|recall|recite|deep|concentrat|mental)\b/i },
+  { id: "spotlight", re: /\b(story|stage|emotion|fear|drama|unpleasant|interrupt|intimidat|confidence)\b/i },
+  { id: "editorial", re: /\b(truth|myth|cramming|practice|intention|versus|standard|compare)\b/i },
+  { id: "dossier", re: /\b(question|evidence|witness|fake|detective|proof|trial|experiment)\b/i },
+  { id: "terminal", re: /\b(glitch|multitask|overload|information|data|speed|addiction|code)\b/i },
+  { id: "academia", re: /\b(exam|test|student|learn|school|university|research|professor|theory)\b/i },
+  { id: "marginalia", re: /\b(note|journal|classic|archive|history|philosoph)\b/i },
+  { id: "neon", re: /\b(dream|imagine|imagery|creative|artist|illusion)\b/i },
+  { id: "atelier", re: /\b(art|object|physical|concrete|craft|room|design)\b/i },
+  { id: "quiet", re: /\b(calm|clarity|simple|minimal|peace|pause|quiet|less)\b/i },
 ];
 
 const MODEL_DEFAULT_THEMES: Readonly<Record<ReelModelId, string[]>> = {
-  "kinetic-emerald": ["storybook", "academia", "marginalia"],
-  "kinetic-cobalt": ["quiet", "blueprint", "dossier"],
-  "kinetic-coral": ["editorial", "atelier", "spotlight"],
-  "kinetic-violet": ["marginalia", "neon", "editorial"],
-  "kinetic-obsidian": ["terminal", "spotlight", "blueprint", "academia"],
+  "kinetic-emerald": ["clean-emerald", "academia", "storybook", "editorial"],
+  "kinetic-cobalt": ["quiet", "blueprint", "dossier", "terminal"],
+  "kinetic-coral": ["clean-coral", "editorial", "atelier", "spotlight"],
+  "kinetic-violet": ["clean-violet", "neon", "marginalia", "obsidian-glass"],
+  "kinetic-obsidian": ["obsidian-glass", "terminal", "spotlight", "blueprint"],
 };
 
 const MODEL_MOTION_PROFILE: Readonly<Record<ReelModelId, MotionProfile>> = {
@@ -591,25 +603,33 @@ function resolveThemeWorld(
   model: ReelModelId,
   epSeed: number,
   contentText: string,
+  excludeThemes?: string[],
 ): ThemeWorldPalette {
   if (requestedTheme && requestedTheme !== "auto" && THEME_WORLDS[requestedTheme]) {
     return THEME_WORLDS[requestedTheme];
   }
+  const excluded = new Set((excludeThemes ?? []).filter(Boolean));
   const candidates = MODEL_DEFAULT_THEMES[model];
-  let bestId = candidates[epSeed % candidates.length];
+  const freshModelCandidates = candidates.filter((c) => !excluded.has(c));
+  const activeModelCandidates = freshModelCandidates.length > 0 ? freshModelCandidates : candidates;
+
+  let bestId = activeModelCandidates[epSeed % activeModelCandidates.length];
   let bestScore = -1;
-  for (const entry of THEME_CONTENT_KEYWORDS) {
+  const activeKeywordPool = THEME_CONTENT_KEYWORDS.filter((e) => !excluded.has(e.id));
+  const pool = activeKeywordPool.length > 0 ? activeKeywordPool : THEME_CONTENT_KEYWORDS;
+
+  for (const entry of pool) {
     const hits = contentText.match(new RegExp(entry.re.source, "gi"));
-    const hitCount = hits ? hits.length : 0;
-    const modelBonus = candidates.includes(entry.id) ? 1.6 : 0;
-    const jitter = ((hashSeed(`${epSeed}::${entry.id}`) % 100) / 100) * 1.45;
-    const score = hitCount * 1.8 + modelBonus + jitter;
+    const hitCount = Math.min(4, hits ? hits.length : 0);
+    const primaryBonus = entry.id === activeModelCandidates[0] ? 3.8 : activeModelCandidates.includes(entry.id) ? 2.4 : 0;
+    const jitter = ((hashSeed(`${epSeed}::${entry.id}`) % 100) / 100) * 1.85;
+    const score = hitCount * 0.95 + primaryBonus + jitter;
     if (score > bestScore) {
       bestScore = score;
       bestId = entry.id;
     }
   }
-  return THEME_WORLDS[bestId] ?? THEME_WORLDS.marginalia;
+  return THEME_WORLDS[bestId] ?? THEME_WORLDS["obsidian-glass"];
 }
 
 function deriveCleanConceptTitle(vo: string, onScreen: string, fallback: string): string {
@@ -1160,7 +1180,7 @@ export function buildProMotionComposition(input: ProMotionBuildInput): ProMotion
   );
 
   const fullContentText = `${bookClean} ${input.pkg.title} ${input.pkg.hook} ${input.pkg.beats.map((b) => b.voiceover).join(" ")}`;
-  const pal = resolveThemeWorld(input.theme, input.model, epSeed, fullContentText);
+  const pal = resolveThemeWorld(input.theme, input.model, epSeed, fullContentText, input.excludeThemes);
   const motionProfile = MODEL_MOTION_PROFILE[input.model] ?? "optical";
 
   const rawBeats = input.pkg.beats;
@@ -2061,6 +2081,10 @@ export function buildProMotionComposition(input: ProMotionBuildInput): ProMotion
 
   const widgetSequence: string[] = [];
   const sceneBlocksHtml: string[] = [];
+  const usedHighTechModules = new Set<HighTechModuleKind>();
+  if (input.highTechScenes) {
+    for (const s of input.highTechScenes.values()) usedHighTechModules.add(s.module);
+  }
 
   parsedBeats.forEach((b, idx) => {
     const scId = `sc-${idx}`;
@@ -2087,6 +2111,7 @@ export function buildProMotionComposition(input: ProMotionBuildInput): ProMotion
     const ev = input.enrichedVisuals?.get(idx);
     const bespoke = input.bespokeScenes?.get(idx);
     const fourStyle = input.fourStyleVisuals?.get(idx);
+    const preplannedHighTech = input.highTechScenes?.get(idx);
     let inner = "";
 
     if (isFirst) {
@@ -2119,9 +2144,6 @@ export function buildProMotionComposition(input: ProMotionBuildInput): ProMotion
         </div>
         ${renderLiveTypeStage(b)}`;
       widgetSequence.push("between-pages-cta-beat");
-    } else if (fourStyle) {
-      inner = renderFourStyleAnimatedScene(b, fourStyle);
-      widgetSequence.push(`style4:${fourStyle.style}`);
     } else if (isLast) {
       const shapeMap: Record<ReelModelId, "oval" | "underline" | "box"> = {
         "kinetic-emerald": "oval",
@@ -2133,12 +2155,48 @@ export function buildProMotionComposition(input: ProMotionBuildInput): ProMotion
       const shape = shapeMap[input.model];
       inner = renderHorizontalPanClimax(b, shape);
       widgetSequence.push(`climax-pan-${shape}`);
+    } else if (preplannedHighTech) {
+      inner = renderHighTechPureCodeScene({
+        spec: preplannedHighTech,
+        pal,
+        startSec: b.startSec,
+        endSec: b.endSec,
+        midSec: b.midSec,
+        topPillHtml: renderTopBookPill(b.pageLabel),
+        bottomLiveTypeHtml: renderLiveTypeStage(b),
+        uid,
+        pushCmd: (c) => cmds.push(c),
+        onMotionSfx: (at, kind) => {
+          if (kind === "whoosh") addMotionSfx(at, "scene-whoosh", "whip-accent", nextWhooshFile(), idx, 1.4);
+          else addMotionSfx(at, "card-pop", "vector-pop", nextPopFile(), idx, 1.45);
+        },
+      });
+      widgetSequence.push(`hightech:${preplannedHighTech.module}`);
+    } else if (fourStyle) {
+      inner = renderFourStyleAnimatedScene(b, fourStyle);
+      widgetSequence.push(`style4:${fourStyle.style}`);
     } else if (bespoke) {
       inner = renderBespokeReferenceScene(b, bespoke);
       widgetSequence.push(`bespoke:${bespoke.metaphorId}`);
     } else {
-      inner = renderCleanKineticFallbackScene(b, ev);
-      widgetSequence.push("kinetic-open-editorial");
+      const autoMod = selectSemanticModuleForBeat(b.voiceover, usedHighTechModules, (epSeed + idx * 3) % 12);
+      const autoSpec = buildDeterministicBeatSpec(idx, b.voiceover, b.onScreen, autoMod, ev);
+      inner = renderHighTechPureCodeScene({
+        spec: autoSpec,
+        pal,
+        startSec: b.startSec,
+        endSec: b.endSec,
+        midSec: b.midSec,
+        topPillHtml: renderTopBookPill(b.pageLabel),
+        bottomLiveTypeHtml: renderLiveTypeStage(b),
+        uid,
+        pushCmd: (c) => cmds.push(c),
+        onMotionSfx: (at, kind) => {
+          if (kind === "whoosh") addMotionSfx(at, "scene-whoosh", "whip-accent", nextWhooshFile(), idx, 1.4);
+          else addMotionSfx(at, "card-pop", "vector-pop", nextPopFile(), idx, 1.45);
+        },
+      });
+      widgetSequence.push(`hightech:${autoSpec.module}`);
     }
 
     sceneBlocksHtml.push(`<div class="pm-scene" id="${scId}"><div class="pm-cam" id="${camId}">${inner}</div></div>`);

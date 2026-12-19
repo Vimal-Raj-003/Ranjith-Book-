@@ -230,8 +230,28 @@ export function alignBeatRangesToSource(
     const currentScore = scorePageWindow(terms, pageWords, b.startWord, b.endWord);
     const isNarrowStub = span <= 5 && currentScore < 2.0;
 
-    // Leave already well-grounded ranges with >= 6 words (or strong lexical match) untouched.
-    if (!isNarrowStub && currentScore > 0) continue;
+    // If a range stopped mid-sentence on a dangling conjunction/preposition (e.g. "...is made necessary because"),
+    // extend `endWord` forward to finish that sentence within `maxWord` so grounding sees the full clause.
+    const endTokenClean = (pageWords[b.endWord] ?? "").replace(/[^a-zA-Z]/g, "").toLowerCase();
+    const isDanglingClauseEnd = /^(?:because|that|which|since|although|though|while|whereas|unless|until|when|where|whether|if|as|than|for|and|but|or|to|of|in|on|at|by|with|from|into|through|without|between|upon)$/.test(
+      endTokenClean,
+    );
+    if (!isNarrowStub && currentScore > 0) {
+      if (isDanglingClauseEnd && b.endWord < maxWord) {
+        let extendedEnd = b.endWord;
+        for (let k = b.endWord + 1; k <= Math.min(maxWord, b.endWord + 28); k++) {
+          extendedEnd = k;
+          if (/[.!?]["')\]]*$/.test(pageWords[k])) break;
+        }
+        if (extendedEnd > b.endWord) {
+          repairs.push(
+            `beats[${i}] dangling mid-clause endWord (${b.startWord}-${b.endWord} "${pageWords[b.endWord]}") extended to sentence end ${b.startWord}-${extendedEnd} on PAGE ${b.sourcePage}.`,
+          );
+          b.endWord = extendedEnd;
+        }
+      }
+      continue;
+    }
 
     const windowLen = Math.min(34, Math.max(12, maxWord - minWord + 1));
     let bestStart = -1;

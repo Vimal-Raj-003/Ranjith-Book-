@@ -50,7 +50,7 @@ import {
   type ReelModelId,
 } from "./video/reel-models";
 import { buildProMotionComposition, planEpisodeBeatRoles } from "./video/pro-motion-engine";
-import { synthesizeFourStyleEpisodeVisuals } from "./video/four-style-visual-engine";
+import { planHighTechEpisodeScenes } from "./video/hightech-scene-engine";
 import { enrichBeatVisuals } from "./video/word-visuals";
 import type { RealBookPageAsset } from "./video/kinetic-100-engine";
 import { AUDIO_OFFSET, OUTRO_TAIL, cardViewportHeight } from "./video/composition/build";
@@ -1153,19 +1153,43 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
     if (scenePlan.notes.length) await appendNotes(episodeId, scenePlan.notes);
     await appendNotes(episodeId, [describePlan(scenePlan)]);
 
-    // --- 5-Model Approved Kinetic Engine + 3 Archival/Stage/Spectrum Cards ($0 local, 1080×1920) ---
+    // --- 5-Model Approved Kinetic + 12-Module High-Tech Pure-Code Scene Engine ($0, Zero GPU, 1080×1920) ---
     await startStep(EPISODE_STEPS[7]); // Generating cinematic visuals
     throwIfCancelled();
+
+    // Query recent sibling episodes of the same book so consecutive videos NEVER
+    // repeat the same ReelModel, ThemeWorld palette, or High-Tech module sequence!
+    const recentSiblings = await prisma.episode
+      .findMany({
+        where: {
+          bookId: episode.bookId,
+          id: { not: episodeId },
+          status: { in: ["DONE", "RUNNING"] },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+        select: { reelStyle: true, theme: true },
+      })
+      .catch(() => [] as Array<{ reelStyle: string | null; theme: string | null }>);
+    const recentModels = recentSiblings
+      .slice(0, 4)
+      .map((r) => r.reelStyle)
+      .filter((m): m is string => Boolean(m));
+    const recentThemes = recentSiblings
+      .slice(0, 5)
+      .map((r) => r.theme)
+      .filter((t): t is string => Boolean(t));
+
     const configuredReelModel = await getSetting("reelModel");
     const activeReelModel: ReelModelId = episode.reelStyle
       ? normalizeReelModel(episode.reelStyle, `${episode.book.title} ${pkg.title} ${pkg.hook}`)
       : isReelModelId(configuredReelModel)
         ? configuredReelModel
-        : chooseAutoReelModel(`${episode.book.title} ${pkg.title} ${pkg.hook}`);
+        : chooseAutoReelModel(`${pkg.title} ${pkg.hook} ${episodeId}`, recentModels, recentSiblings.length);
     const styledScenes = applyReelModelToScenes(activeReelModel, scenePlan.scenes, pkg);
     await appendNotes(
       episodeId,
-      [`Approved 5-Model Kinetic Engine: selected model "${activeReelModel}".`],
+      [`High-Tech Pure-Code Kinetic Engine: selected model "${activeReelModel}" (excluding recent: [${recentModels.join(", ") || "none"}]).`],
     );
 
     const kineticPageAssets = new Map<number, RealBookPageAsset>();
@@ -1187,8 +1211,13 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       });
     }
 
+    const configuredThemeSetting = await getSetting("theme");
     const requestedThemeForEngine =
-      episode.theme && !["quiet", "marginalia"].includes(episode.theme) ? episode.theme : "auto";
+      configuredThemeSetting && configuredThemeSetting !== "auto" && isBookThemeId(configuredThemeSetting)
+        ? configuredThemeSetting
+        : episode.theme && !["quiet", "marginalia"].includes(episode.theme)
+          ? episode.theme
+          : "auto";
     const beatRoles = planEpisodeBeatRoles({
       pkg,
       beats: voice.beats,
@@ -1202,27 +1231,28 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       bookTitle: episode.book.title,
       audioOffsetSec: AUDIO_OFFSET,
     });
-    const [enrichedVisuals, fourStyleOut] = await Promise.all([
-      enrichBeatVisuals({
-        pkg,
-        beats: voice.beats,
-        words: timing.words,
-        scenes: styledScenes,
-        audioOffsetSec: AUDIO_OFFSET,
-        episodeSeed: `${episodeId}::${activeReelModel}`,
-      }),
-      synthesizeFourStyleEpisodeVisuals({
-        episodeId,
-        pkg,
-        targetBeatIndices: beatRoles.bespokeTargetBeatIndices,
-      }),
-    ]);
-    if (fourStyleOut.notes.length > 0) {
-      await appendNotes(episodeId, fourStyleOut.notes);
+    const enrichedVisuals = await enrichBeatVisuals({
+      pkg,
+      beats: voice.beats,
+      words: timing.words,
+      scenes: styledScenes,
+      audioOffsetSec: AUDIO_OFFSET,
+      episodeSeed: `${episodeId}::${activeReelModel}`,
+    });
+    const highTechOut = await planHighTechEpisodeScenes({
+      episodeId,
+      pkg,
+      targetBeatIndices: beatRoles.bespokeTargetBeatIndices,
+      enrichedVisuals,
+      episodeSeed: `${episodeId}::${activeReelModel}::${recentSiblings.length}`,
+    });
+    if (highTechOut.notes.length > 0) {
+      await appendNotes(episodeId, highTechOut.notes);
     }
     const proMotionPreview = buildProMotionComposition({
       model: activeReelModel,
       theme: requestedThemeForEngine,
+      excludeThemes: recentThemes,
       scenes: styledScenes,
       sweeps,
       pkg,
@@ -1237,7 +1267,7 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       pageWords: kineticPageWords,
       pageAssets: kineticPageAssets,
       enrichedVisuals,
-      fourStyleVisuals: fourStyleOut.beatVisuals,
+      highTechScenes: highTechOut.scenes,
       episodeSeed: `${episodeId}::${activeReelModel}`,
       music: true,
       sfx: true,
@@ -1300,6 +1330,7 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
     const { html } = buildProMotionComposition({
       model: activeReelModel,
       theme: requestedThemeForEngine,
+      excludeThemes: recentThemes,
       scenes: styledScenes,
       sweeps,
       pkg,
@@ -1314,7 +1345,7 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       pageWords: kineticPageWords,
       pageAssets: kineticPageAssets,
       enrichedVisuals,
-      fourStyleVisuals: fourStyleOut.beatVisuals,
+      highTechScenes: highTechOut.scenes,
       episodeSeed: `${episodeId}::${activeReelModel}`,
       music: hasMusic,
       sfx: hasSfx,
@@ -1331,9 +1362,9 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
         scenePlan: JSON.stringify(styledScenes),
         theme: proMotionPreview.resolvedTheme ?? theme.id,
         reelStyle: activeReelModel,
-        visualEngine: "between-pages-v8-4styles",
+        visualEngine: "between-pages-v9-hightech-code",
         visualManifest: JSON.stringify({
-          engine: "between-pages-v8-4styles",
+          engine: "between-pages-v9-hightech-code",
           model: activeReelModel,
           theme: proMotionPreview.resolvedTheme ?? theme.id,
           bookBeatIndices: proMotionPreview.bookBeatIndices ?? [],
@@ -1414,7 +1445,6 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       assets: [
         ...compPages.map((p) => ({ from: p.from, to: p.to })),
         ...[...hiByPageIndex.values()].map((f) => ({ from: f, to: path.basename(f) })),
-        ...fourStyleOut.projectAssets,
       ],
     });
     await prisma.episode.update({ where: { id: episodeId }, data: { projectPath: projectDir } });
