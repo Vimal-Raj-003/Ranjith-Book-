@@ -1,115 +1,130 @@
 /**
- * 5-Model Studio Kinetic Thumbnail Renderer (`kinetic-poster.ts`).
+ * 5-Model Editorial Cinema Thumbnail Renderer (`kinetic-poster.ts`).
  *
- * Crafts high-CTR YouTube Shorts / Reels (9:16) and YouTube Landscape (16:9)
- * thumbnails in the exact visual language of BookReel's 5 Approved Kinetic Models
- * (`kinetic-emerald`, `kinetic-cobalt`, `kinetic-coral`, `kinetic-violet`, `kinetic-obsidian`)
- * and the user's 3 approved card layouts:
+ * Crafts scroll-stopping YouTube Shorts / Instagram Reels (9:16) and YouTube
+ * Landscape (16:9) book-reel covers across 5 rich, dark-room editorial studio
+ * palettes (`kinetic-emerald`, `kinetic-cobalt`, `kinetic-coral`,
+ * `kinetic-violet`, `kinetic-obsidian`):
  *
- *   - `quote` : Verified Archival Book Scan Card (clean framed page + glowing accent OCR
- *               highlight box + `★★★★★`) paired with a giant bold `Inter` viral headline
- *   - `bold`  : Full-frame Kinetic Viewfinder Poster (`⌜ ⌝ ⌞ ⌟` corner brackets + giant
- *               `Inter` & `Instrument Serif` headline + Myth vs Proof contrast pills)
- *   - `split` : Viral Headline + 3-Stage Progression Bento Stack (`STAGE 01` -> `STAGE 02` -> `LOCKED ✓`)
+ *   - `quote` : Macro Spotlight Book Passage (6–7 readable printed lines via
+ *               `computeCrop` + glowing multiply highlighter stroke + dramatic
+ *               vignette) seamlessly flowing into a giant editorial headline.
+ *   - `bold`  : Pure Giant Typography Feed Dominator — massive left-aligned
+ *               poster headline + italic serif hook pull-quote over a subtly
+ *               textured cinema backdrop (100% legible in tiny 3-up Reels grids).
+ *   - `split` : Editorial Magazine Cover — bold headline stage paired with a
+ *               tactile tilted cream archival book-excerpt card under studio shadow.
  *
- * Zero truncated `...` sentences, zero stretched Arial Black, 100% crisp hierarchy.
+ * Zero SaaS pill widgets, zero microscopic full-page scans, zero clipped descenders.
  */
 import type { AspectSpec, Variant } from "./types";
-import { type Box, type Photo, type ThumbCopy } from "./render";
+import { computeCrop, type Box, type Photo, type ThumbCopy } from "./render";
 import { clean, escapeHtml, stripEmoji } from "./text";
 import { normalizeReelModel, type ReelModelId } from "../video/reel-models";
 
 interface KineticThumbPalette {
   id: ReelModelId;
-  bg: string;
+  bgDeep: string;
+  bgMid: string;
+  bgSurface: string;
   ink: string;
   subInk: string;
-  acc: string;
-  acc2: string;
-  accSoft: string;
-  onAcc: string;
-  cardBg: string;
-  cardBorder: string;
-  cardShadow: string;
-  gridLine: string;
-  dark: boolean;
+  mutedInk: string;
+  markerBg: string;
+  markerEdge: string;
+  markerInk: string;
+  accent: string;
+  glowA: string;
+  glowB: string;
+  paperTint: string;
+  ruleColor: string;
 }
 
 const KINETIC_THUMB_PALETTES: Readonly<Record<ReelModelId, KineticThumbPalette>> = {
   "kinetic-emerald": {
     id: "kinetic-emerald",
-    bg: "#FFFFFF",
-    ink: "#0B0D0E",
-    subInk: "#475569",
-    acc: "#18D422",
-    acc2: "#059669",
-    accSoft: "rgba(24, 212, 34, 0.17)",
-    onAcc: "#FFFFFF",
-    cardBg: "#FFFFFF",
-    cardBorder: "#E2E8F0",
-    cardShadow: "0 26px 60px rgba(15, 23, 42, 0.09), 0 4px 16px rgba(15, 23, 42, 0.04)",
-    gridLine: "rgba(15, 23, 42, 0.045)",
-    dark: false,
+    bgDeep: "#06110D",
+    bgMid: "#0C231A",
+    bgSurface: "#102E22",
+    ink: "#F7F6F1",
+    subInk: "rgba(247, 246, 241, 0.78)",
+    mutedInk: "rgba(247, 246, 241, 0.54)",
+    markerBg: "#FACC15",
+    markerEdge: "#EAB308",
+    markerInk: "#08120E",
+    accent: "#34D399",
+    glowA: "rgba(16, 185, 129, 0.28)",
+    glowB: "rgba(250, 204, 21, 0.16)",
+    paperTint: "#F5EFE2",
+    ruleColor: "rgba(52, 211, 153, 0.26)",
   },
   "kinetic-cobalt": {
     id: "kinetic-cobalt",
-    bg: "#FFFFFF",
-    ink: "#0B0D0E",
-    subInk: "#475569",
-    acc: "#146EF5",
-    acc2: "#4F46E5",
-    accSoft: "rgba(20, 110, 245, 0.17)",
-    onAcc: "#FFFFFF",
-    cardBg: "#FFFFFF",
-    cardBorder: "#E2E8F0",
-    cardShadow: "0 26px 60px rgba(20, 110, 245, 0.10), 0 4px 16px rgba(15, 23, 42, 0.04)",
-    gridLine: "rgba(15, 23, 42, 0.045)",
-    dark: false,
+    bgDeep: "#060B16",
+    bgMid: "#0D1B35",
+    bgSurface: "#13264A",
+    ink: "#F8FAFC",
+    subInk: "rgba(248, 250, 252, 0.78)",
+    mutedInk: "rgba(248, 250, 252, 0.54)",
+    markerBg: "#FBBF24",
+    markerEdge: "#D97706",
+    markerInk: "#070C18",
+    accent: "#38BDF8",
+    glowA: "rgba(56, 189, 248, 0.26)",
+    glowB: "rgba(251, 191, 36, 0.16)",
+    paperTint: "#F6F1E5",
+    ruleColor: "rgba(56, 189, 248, 0.26)",
   },
   "kinetic-coral": {
     id: "kinetic-coral",
-    bg: "#FFFFFF",
-    ink: "#0B0D0E",
-    subInk: "#475569",
-    acc: "#F04424",
-    acc2: "#DC2626",
-    accSoft: "rgba(240, 68, 36, 0.16)",
-    onAcc: "#FFFFFF",
-    cardBg: "#FFFFFF",
-    cardBorder: "#E2E8F0",
-    cardShadow: "0 26px 60px rgba(240, 68, 36, 0.10), 0 4px 16px rgba(15, 23, 42, 0.04)",
-    gridLine: "rgba(15, 23, 42, 0.045)",
-    dark: false,
+    bgDeep: "#120806",
+    bgMid: "#26110C",
+    bgSurface: "#331710",
+    ink: "#FBF6EF",
+    subInk: "rgba(251, 246, 239, 0.80)",
+    mutedInk: "rgba(251, 246, 239, 0.55)",
+    markerBg: "#FF5733",
+    markerEdge: "#DC2626",
+    markerInk: "#FFFFFF",
+    accent: "#FB923C",
+    glowA: "rgba(255, 87, 51, 0.28)",
+    glowB: "rgba(251, 146, 60, 0.16)",
+    paperTint: "#F7EFE2",
+    ruleColor: "rgba(251, 146, 60, 0.28)",
   },
   "kinetic-violet": {
     id: "kinetic-violet",
-    bg: "#FFFFFF",
-    ink: "#0B0D0E",
-    subInk: "#475569",
-    acc: "#6D28D9",
-    acc2: "#7C3AED",
-    accSoft: "rgba(109, 40, 217, 0.16)",
-    onAcc: "#FFFFFF",
-    cardBg: "#FFFFFF",
-    cardBorder: "#E2E8F0",
-    cardShadow: "0 26px 60px rgba(109, 40, 217, 0.10), 0 4px 16px rgba(15, 23, 42, 0.04)",
-    gridLine: "rgba(15, 23, 42, 0.045)",
-    dark: false,
+    bgDeep: "#0A0614",
+    bgMid: "#190F30",
+    bgSurface: "#231542",
+    ink: "#FAF8FF",
+    subInk: "rgba(250, 248, 255, 0.79)",
+    mutedInk: "rgba(250, 248, 255, 0.54)",
+    markerBg: "#FDE047",
+    markerEdge: "#EAB308",
+    markerInk: "#0C0717",
+    accent: "#C084FC",
+    glowA: "rgba(168, 85, 247, 0.30)",
+    glowB: "rgba(253, 224, 71, 0.14)",
+    paperTint: "#F6F0E6",
+    ruleColor: "rgba(192, 132, 252, 0.26)",
   },
   "kinetic-obsidian": {
     id: "kinetic-obsidian",
-    bg: "#070B14",
+    bgDeep: "#05080F",
+    bgMid: "#0C1424",
+    bgSurface: "#121E36",
     ink: "#F8FAFC",
-    subInk: "#94A3B8",
-    acc: "#22D3EE",
-    acc2: "#A855F7",
-    accSoft: "rgba(34, 211, 238, 0.20)",
-    onAcc: "#041019",
-    cardBg: "#0F172A",
-    cardBorder: "rgba(56, 189, 248, 0.28)",
-    cardShadow: "0 30px 70px rgba(0, 0, 0, 0.62)",
-    gridLine: "rgba(148, 163, 184, 0.08)",
-    dark: true,
+    subInk: "rgba(248, 250, 252, 0.78)",
+    mutedInk: "rgba(248, 250, 252, 0.52)",
+    markerBg: "#22D3EE",
+    markerEdge: "#06B6D4",
+    markerInk: "#041017",
+    accent: "#22D3EE",
+    glowA: "rgba(34, 211, 238, 0.25)",
+    glowB: "rgba(139, 92, 246, 0.18)",
+    paperTint: "#F4EFE4",
+    ruleColor: "rgba(34, 211, 238, 0.25)",
   },
 };
 
@@ -120,12 +135,14 @@ const STOPWORDS = new Set([
   "them", "their", "there", "then", "than", "its", "just", "very", "more", "most",
   "some", "such", "only", "also", "even", "much", "many", "each", "every", "how",
   "why", "does", "dont", "don't", "can't", "cannot", "about", "after", "before",
+  "might", "maybe", "really", "actually", "always", "never",
 ]);
 
 function cleanNoArchive(raw: string | undefined | null): string {
   if (!raw) return "";
   return clean(stripEmoji(raw))
     .replace(/\s*;\s*\(?IA\s+[^)]+\)?/gi, "")
+    .replace(/\s*\(IA\s+[^)]+\)/gi, "")
     .replace(/[;:]+\s*$/, "")
     .trim();
 }
@@ -136,46 +153,41 @@ function chooseCompleteHeadline(copy: ThumbCopy): string {
   }
   const cleanTitle = cleanNoArchive(copy.title);
   const titleWords = cleanTitle.split(/\s+/).filter(Boolean);
-  // Viral episode titles (3–9 words, e.g. "Why Memory Tricks Backfire") are ideal high-CTR headlines!
-  if (titleWords.length >= 3 && titleWords.length <= 9) {
+  if (titleWords.length >= 3 && titleWords.length <= 10) {
     return cleanTitle.replace(/[.!?]+$/, "");
   }
   const firstOnScreen = (copy.onScreen ?? []).map(cleanNoArchive).find((s) => {
     const wc = s.split(/\s+/).filter(Boolean).length;
-    return wc >= 2 && wc <= 7;
+    return wc >= 3 && wc <= 7;
   });
   if (firstOnScreen) return firstOnScreen;
 
   const hookFirst = cleanNoArchive(copy.hook).split(/(?<=[.!?])\s+/)[0] ?? "";
   const hookWords = hookFirst.split(/\s+/).filter(Boolean);
-  if (hookWords.length >= 2 && hookWords.length <= 8) {
+  if (hookWords.length >= 3 && hookWords.length <= 8) {
     return hookFirst.replace(/[.!?]+$/, "");
   }
   if (cleanTitle) return cleanTitle;
-  return "Verified Book Insight";
+  return "The Hidden Truth Inside The Page";
 }
 
-function chooseStageTriad(copy: ThumbCopy, headline: string): [string, string, string] {
+function chooseSubhook(copy: ThumbCopy, headline: string): string {
   const ctaRe = /^(follow|save|share|subscribe|comment|like|bookmark)\b/i;
-  const labels = (copy.onScreen ?? [])
-    .map(cleanNoArchive)
-    .filter((s) => s.length >= 3 && s.length <= 32 && !ctaRe.test(s) && s.toLowerCase() !== headline.toLowerCase());
+  const candidates = [
+    cleanNoArchive(copy.hook),
+    ...(copy.takeaway ?? []).map(cleanNoArchive),
+  ].filter((s) => s.length >= 16 && !ctaRe.test(s) && s.toLowerCase() !== headline.toLowerCase());
 
-  const unique: string[] = [];
-  for (const l of labels) {
-    if (!unique.some((u) => u.toLowerCase() === l.toLowerCase())) unique.push(l);
-  }
-  const defaults = ["Common Assumption", "Cognitive Mechanism", "Verified Principle"];
-  while (unique.length < 3) {
-    unique.push(defaults[unique.length]);
-  }
-  return [unique[0], unique[1], unique[2]];
+  if (candidates.length === 0) return "";
+  const firstSentence = candidates[0].split(/(?<=[.!?])\s+/)[0] ?? candidates[0];
+  return firstSentence.length <= 115 ? firstSentence : `${firstSentence.slice(0, 112).replace(/\s+\S*$/, "")}.`;
 }
 
 /**
- * Highlights 1–2 high-impact words inside the headline with a glowing rounded accent pill.
+ * Highlights 1–2 climax impact words inside the headline with an editorial marker brush
+ * that never clips descenders (`g`, `y`, `p`).
  */
-function renderKineticHeadlineHtml(headline: string, keywords: string[] | undefined): string {
+function renderEditorialHeadlineHtml(headline: string, keywords: string[] | undefined): string {
   const words = headline.split(/\s+/).filter(Boolean);
   if (words.length === 0) return "";
 
@@ -184,23 +196,23 @@ function renderKineticHeadlineHtml(headline: string, keywords: string[] | undefi
     (keywords ?? [])
       .flatMap((k) => clean(k).split(/\s+/))
       .map(norm)
-      .filter((k) => k.length >= 3),
+      .filter((k) => k.length >= 4 && !STOPWORDS.has(k)),
   );
 
   let pickedIdx = -1;
-  for (let i = 0; i < words.length; i++) {
+  for (let i = words.length - 1; i >= 0; i--) {
     if (explicitKeys.has(norm(words[i]))) {
       pickedIdx = i;
       break;
     }
   }
   if (pickedIdx < 0) {
-    // Pick the punchiest non-stopword (preferring the climax word near the end of the title)
     let bestScore = -99;
     words.forEach((w, idx) => {
       const nw = norm(w);
       let score = nw.length;
-      if (STOPWORDS.has(nw) || nw.length < 4) score = -25;
+      if (STOPWORDS.has(nw) || nw.length < 4) score = -30;
+      if (idx >= Math.floor(words.length / 2)) score += 5;
       if (idx === words.length - 1 || idx === words.length - 2) score += 4;
       if (/^\d+/.test(nw)) score += 8;
       if (score > bestScore) {
@@ -213,7 +225,7 @@ function renderKineticHeadlineHtml(headline: string, keywords: string[] | undefi
   return words
     .map((w, i) =>
       i === pickedIdx
-        ? `<span class="k-hl-pill">${escapeHtml(w)}</span>`
+        ? `<span class="hl-word"><span class="hl-bg"></span><span class="hl-txt">${escapeHtml(w)}</span></span>`
         : escapeHtml(w),
     )
     .join(" ");
@@ -237,223 +249,177 @@ export function buildKineticThumbHtml(opts: {
   const portrait = h > w;
 
   const headline = chooseCompleteHeadline(copy);
-  const headlineHtml = renderKineticHeadlineHtml(headline, copy.keywords);
-  const triad = chooseStageTriad(copy, headline);
-  const cleanBook = cleanNoArchive(opts.bookTitle) || "BOOKREEL";
-  const shortBook = cleanBook.split(/\s+/).slice(0, 4).join(" ").toUpperCase();
-  const pageTag = opts.pageLabel?.trim() ? `P. ${opts.pageLabel.trim()}` : "VERIFIED EDITION";
+  const headlineHtml = renderEditorialHeadlineHtml(headline, copy.keywords);
+  const subhook = chooseSubhook(copy, headline);
+  const cleanBook = cleanNoArchive(opts.bookTitle) || "BookReel Archive";
+  const shortBook = cleanBook.length > 34 ? `${cleanBook.slice(0, 32).replace(/\s+\S*$/, "")}` : cleanBook;
+  const pageTag = opts.pageLabel?.trim() ? `PAGE ${opts.pageLabel.trim()}` : "BOOK EXCERPT";
 
-  const bokehHtml = P.dark
-    ? `
-      <div class="aura-tl"></div>
-      <div class="aura-br"></div>`
-    : `
-      <div class="bokeh-ring bokeh-tl"></div>
-      <div class="bokeh-ring bokeh-br"></div>`;
-
-  const topPillHtml = `
-    <div class="top-pill">
-      <span class="top-dot"></span>
-      <span>${escapeHtml(pageTag.toUpperCase())} · ${escapeHtml(shortBook)}</span>
-    </div>`;
-
-  const renderArchivalWindow = (boxW: number, boxH: number): string => {
+  /**
+   * Macro close-up of 5–7 printed book lines via `computeCrop`, so the actual
+   * book words and real glowing marker highlighter are genuinely legible at
+   * mobile feed size (never a tiny zoomed-out full-page scan).
+   */
+  const renderMacroPageStage = (
+    boxW: number,
+    boxH: number,
+    linesCount: number,
+    mode: "bleed" | "card",
+  ): string => {
     if (!photo) {
+      const quoteText = subhook || headline;
       return `
-        <div class="arch-win" style="width:${boxW}px;height:${boxH}px;display:flex;align-items:center;justify-content:center;padding:32px;background:${P.dark ? "#0B1220" : "#F8FAFC"}">
-          <div class="serif-it" style="font-size:${portrait ? 44 : 32}px;line-height:1.3;text-align:center;color:${P.ink}">“${escapeHtml(headline)}”</div>
+        <div class="macro-fallback ${mode}" style="width:${boxW}px;height:${boxH}px">
+          <div class="quote-glyph">“</div>
+          <div class="fallback-serif">${escapeHtml(quoteText)}</div>
         </div>`;
     }
-    // Fit the full printed text column horizontally (trimming only ~3% outer PDF page margin)
-    // and centre vertically on the verified OCR focus passage — matching Screenshot #1.
-    const scale = Math.max((boxW * 1.06) / photo.width, boxH / photo.height);
-    const imgW = Math.round(photo.width * scale);
-    const imgH = Math.round(photo.height * scale);
-    const left = Math.round((boxW - imgW) / 2);
-    const focusCy = focus ? (focus.y0 + focus.y1) / 2 : photo.height * 0.46;
-    const rawTop = Math.round(boxH * 0.46 - focusCy * scale);
-    const top = Math.min(0, Math.max(boxH - imgH, rawTop));
-
+    const crop = computeCrop(photo.width, photo.height, boxW, boxH, focus, linesCount);
     let markHtml = "";
-    if (focus) {
-      const mLeft = Math.max(12, Math.round(left + focus.x0 * scale - 6));
-      const mRight = Math.min(boxW - 12, Math.round(left + focus.x1 * scale + 6));
-      const mTop = Math.round(top + focus.y0 * scale - 5);
-      const mHeight = Math.max(24, Math.round((focus.y1 - focus.y0) * scale + 10));
-      if (mRight > mLeft + 24 && mTop + mHeight > 8 && mTop < boxH - 8) {
-        markHtml = `<div class="arch-mark" style="left:${mLeft}px;top:${mTop}px;width:${mRight - mLeft}px;height:${mHeight}px"></div>`;
-      }
+    if (crop.mark) {
+      const mL = Math.max(-8, Math.round(crop.mark.left - 8));
+      const mT = Math.round(crop.mark.top - 4);
+      const mW = Math.round(crop.mark.width + 16);
+      const mH = Math.max(26, Math.round(crop.mark.height + 8));
+      markHtml = `<div class="real-marker" style="left:${mL}px;top:${mT}px;width:${mW}px;height:${mH}px"></div>`;
     }
+    const vignette =
+      mode === "bleed"
+        ? `<div class="bleed-vignette" style="background:
+            radial-gradient(84% 70% at ${crop.focusPct.x}% ${crop.focusPct.y}%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.22) 52%, ${P.bgDeep} 98%),
+            linear-gradient(180deg, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0) 24%, rgba(0,0,0,0.18) 64%, ${P.bgDeep} 100%)"></div>`
+        : `<div class="card-vignette" style="background:
+            radial-gradient(92% 82% at ${crop.focusPct.x}% ${crop.focusPct.y}%, rgba(245,239,226,0) 0%, rgba(20,16,12,0.14) 100%)"></div>`;
+
     return `
-      <div class="arch-win" style="width:${boxW}px;height:${boxH}px">
-        <img src="${escapeHtml(photo.dataUri)}" style="position:absolute;left:${left}px;top:${top}px;width:${imgW}px;height:${imgH}px;display:block;max-width:none;filter:contrast(1.08) brightness(1.02)" alt="" />
+      <div class="macro-photo ${mode}" style="width:${boxW}px;height:${boxH}px">
+        <img src="${escapeHtml(photo.dataUri)}" style="position:absolute;left:${crop.left}px;top:${crop.top}px;width:${crop.imgW}px;height:${crop.imgH}px;display:block;max-width:none" alt="" />
         ${markHtml}
+        ${vignette}
       </div>`;
   };
+
+  const eyebrowHtml = `
+    <div class="eyebrow">
+      <span class="eyebrow-bar"></span>
+      <span class="eyebrow-txt">${escapeHtml(shortBook.toUpperCase())} &nbsp;·&nbsp; ${escapeHtml(pageTag)}</span>
+    </div>`;
 
   let innerHtml = "";
 
   // =========================================================================
-  // VARIANT 1: `quote` — Verified Archival Scan Card + Giant Viral Title
+  // VARIANT 1: `quote` — Cinema Spotlight Macro Book Passage + Editorial Hook
   // =========================================================================
   if (variant === "quote") {
     if (portrait) {
-      const cardW = 936;
-      const winW = 872;
-      const winH = 740;
+      const topH = 870;
       innerHtml = `
-        ${topPillHtml}
-        <div class="k-card" style="position:absolute;left:72px;top:212px;width:${cardW}px;padding:24px 32px 30px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-            <span style="font-size:18px;font-weight:800;letter-spacing:0.12em;color:${P.subInk}">VERIFIED ARCHIVAL SCAN · ${escapeHtml(pageTag.toUpperCase())}</span>
-            <span style="font-size:20px;font-weight:800;color:${P.acc};letter-spacing:2px">★★★★★</span>
-          </div>
-          ${renderArchivalWindow(winW, winH)}
+        <div style="position:absolute;left:0;top:0;width:${w}px;height:${topH}px;overflow:hidden">
+          ${renderMacroPageStage(w, topH, 7.5, "bleed")}
         </div>
-        <div style="position:absolute;left:84px;right:84px;top:1076px;bottom:136px;display:flex;flex-direction:column;justify-content:center;gap:34px">
-          <div class="fitbox" style="max-height:500px">
-            <div class="fit" data-fit="68,126" style="text-align:center">${headlineHtml}</div>
+        <div style="position:absolute;left:76px;right:76px;top:${topH - 36}px;bottom:130px;display:flex;flex-direction:column;justify-content:center;gap:28px;z-index:4">
+          ${eyebrowHtml}
+          <div class="fitbox" style="flex:1;max-height:590px;align-items:flex-start">
+            <div class="fit" data-fit="76,144" style="text-align:left">${headlineHtml}</div>
           </div>
-          <div style="display:flex;justify-content:center;gap:18px">
-            <span class="mini-tag mini-tag-muted">${escapeHtml(triad[0])}</span>
-            <span class="mini-tag mini-tag-acc">✓ ${escapeHtml(triad[2])}</span>
-          </div>
+          ${subhook ? `<div class="subhook">${escapeHtml(subhook)}</div>` : ""}
         </div>`;
     } else {
-      // 16:9 Landscape (`1280×720`)
-      const cardW = 540;
-      const winW = 492;
-      const winH = 470;
+      const rightW = 580;
       innerHtml = `
-        <div style="position:absolute;left:56px;top:54px;width:620px;bottom:56px;display:flex;flex-direction:column;justify-content:space-between">
-          <div class="top-pill" style="position:static;transform:none;align-self:flex-start">
-            <span class="top-dot"></span>
-            <span>${escapeHtml(pageTag.toUpperCase())} · ${escapeHtml(shortBook)}</span>
-          </div>
-          <div class="fitbox" style="flex:1;margin:22px 0">
-            <div class="fit" data-fit="48,98" style="text-align:left">${headlineHtml}</div>
-          </div>
-          <div style="display:flex;gap:14px">
-            <span class="mini-tag mini-tag-acc">✓ ${escapeHtml(triad[2])}</span>
-          </div>
+        <div style="position:absolute;right:0;top:0;width:${rightW}px;height:${h}px;overflow:hidden">
+          ${renderMacroPageStage(rightW, h, 5.5, "bleed")}
+          <div style="position:absolute;inset:0;background:linear-gradient(90deg, ${P.bgDeep} 0%, rgba(0,0,0,0.18) 38%, rgba(0,0,0,0.12) 100%);pointer-events:none"></div>
         </div>
-        <div class="k-card" style="position:absolute;right:52px;top:64px;width:${cardW}px;padding:20px 24px 24px">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-            <span style="font-size:14px;font-weight:800;letter-spacing:0.11em;color:${P.subInk}">ARCHIVAL SCAN · ${escapeHtml(pageTag.toUpperCase())}</span>
-            <span style="font-size:16px;font-weight:800;color:${P.acc}">★★★★★</span>
+        <div style="position:absolute;left:64px;top:58px;width:650px;bottom:58px;display:flex;flex-direction:column;justify-content:center;gap:22px;z-index:4">
+          ${eyebrowHtml}
+          <div class="fitbox" style="flex:1;max-height:430px">
+            <div class="fit" data-fit="54,108" style="text-align:left">${headlineHtml}</div>
           </div>
-          ${renderArchivalWindow(winW, winH)}
+          ${subhook ? `<div class="subhook" style="font-size:23px">${escapeHtml(subhook)}</div>` : ""}
         </div>`;
     }
   }
   // =========================================================================
-  // VARIANT 2: `bold` — Full-Frame Kinetic Viewfinder Poster + Myth/Proof Pills
+  // VARIANT 2: `bold` — Giant Editorial Typography Poster (3-Up Grid Dominator)
   // =========================================================================
   else if (variant === "bold") {
+    const ghostBg = photo
+      ? `<div style="position:absolute;inset:0;opacity:0.09;filter:grayscale(1) contrast(1.25);pointer-events:none;overflow:hidden">
+           ${renderMacroPageStage(w, h, portrait ? 10 : 7, "bleed")}
+         </div>`
+      : "";
+
     if (portrait) {
       innerHtml = `
-        ${topPillHtml}
-        <div class="vf-br vf-tl" style="left:76px;top:256px"></div>
-        <div class="vf-br vf-tr" style="right:76px;top:256px"></div>
-        <div class="vf-br vf-bl" style="left:76px;bottom:168px"></div>
-        <div class="vf-br vf-brr" style="right:76px;bottom:168px"></div>
-
-        <div style="position:absolute;left:112px;right:112px;top:330px;bottom:230px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:46px;text-align:center">
-          <div style="padding:12px 30px;border-radius:999px;background:${P.accSoft};color:${P.acc};font-size:22px;font-weight:800;letter-spacing:0.12em">
-            BOOKREEL · ${escapeHtml(pageTag.toUpperCase())}
+        ${ghostBg}
+        <div class="editorial-frame" style="inset:42px"></div>
+        <div style="position:absolute;left:84px;right:84px;top:128px;bottom:164px;display:flex;flex-direction:column;justify-content:space-between;z-index:4">
+          ${eyebrowHtml}
+          <div class="fitbox" style="flex:1;margin:36px 0;align-items:center">
+            <div class="fit" data-fit="92,168" style="text-align:left;line-height:1.01">${headlineHtml}</div>
           </div>
-          <div class="fitbox" style="width:100%;max-height:760px">
-            <div class="fit" data-fit="78,168" style="text-align:center;line-height:1.04">${headlineHtml}</div>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:20px;width:100%;max-width:760px">
-            <div class="k-card" style="padding:24px 32px;border-radius:24px;display:flex;align-items:center;justify-content:space-between">
-              <span style="font-size:19px;font-weight:800;letter-spacing:0.1em;color:${P.subInk}">✗ COMMON MYTH</span>
-              <span style="font-size:26px;font-weight:700;color:${P.ink}">${escapeHtml(triad[0])}</span>
-            </div>
-            <div class="k-card" style="padding:26px 32px;border-radius:24px;border:3px solid ${P.acc};display:flex;align-items:center;justify-content:space-between">
-              <span style="font-size:19px;font-weight:800;letter-spacing:0.1em;color:${P.acc}">✓ BOOK PROOF</span>
-              <span style="font-size:27px;font-weight:800;color:${P.ink}">${escapeHtml(triad[2])}</span>
-            </div>
-          </div>
+          ${
+            subhook
+              ? `<div class="quote-footer">
+                   <div class="quote-rule"></div>
+                   <div class="quote-serif">“${escapeHtml(subhook)}”</div>
+                 </div>`
+              : `<div class="quote-rule"></div>`
+          }
         </div>`;
     } else {
-      // 16:9 Landscape (`1280×720`)
       innerHtml = `
-        <div class="vf-br vf-tl" style="left:44px;top:44px;width:72px;height:72px"></div>
-        <div class="vf-br vf-tr" style="right:44px;top:44px;width:72px;height:72px"></div>
-        <div class="vf-br vf-bl" style="left:44px;bottom:44px;width:72px;height:72px"></div>
-        <div class="vf-br vf-brr" style="right:44px;bottom:44px;width:72px;height:72px"></div>
-        <div style="position:absolute;left:96px;right:96px;top:72px;bottom:72px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center">
-          <div class="top-pill" style="position:static;transform:none">
-            <span class="top-dot"></span>
-            <span>${escapeHtml(pageTag.toUpperCase())} · ${escapeHtml(shortBook)}</span>
+        ${ghostBg}
+        <div class="editorial-frame" style="inset:28px"></div>
+        <div style="position:absolute;left:72px;right:72px;top:58px;bottom:58px;display:flex;flex-direction:column;justify-content:space-between;z-index:4">
+          ${eyebrowHtml}
+          <div class="fitbox" style="flex:1;margin:18px 0;align-items:center">
+            <div class="fit" data-fit="64,126" style="text-align:left;line-height:1.01">${headlineHtml}</div>
           </div>
-          <div class="fitbox" style="width:100%;max-height:340px">
-            <div class="fit" data-fit="56,124" style="text-align:center;line-height:1.04">${headlineHtml}</div>
-          </div>
-          <div style="display:flex;gap:22px">
-            <span class="mini-tag mini-tag-muted">✗ ${escapeHtml(triad[0])}</span>
-            <span class="mini-tag mini-tag-acc">✓ ${escapeHtml(triad[2])}</span>
-          </div>
+          ${
+            subhook
+              ? `<div class="quote-footer">
+                   <div class="quote-rule"></div>
+                   <div class="quote-serif" style="font-size:27px">“${escapeHtml(subhook)}”</div>
+                 </div>`
+              : `<div class="quote-rule"></div>`
+          }
         </div>`;
     }
   }
   // =========================================================================
-  // VARIANT 3: `split` — Viral Headline + 3-Stage Progression Bento Stack
+  // VARIANT 3: `split` — Editorial Magazine Cover + Tactile Tilted Book Card
   // =========================================================================
   else {
-    const stage1Bg = P.dark ? "rgba(255,255,255,0.09)" : "rgba(15,23,42,0.07)";
     if (portrait) {
+      const cardW = 916;
+      const cardH = 560;
       innerHtml = `
-        ${topPillHtml}
-        <div style="position:absolute;left:76px;right:76px;top:248px;height:620px;display:flex;align-items:center;justify-content:center">
-          <div class="fitbox" style="width:100%;height:100%">
-            <div class="fit" data-fit="72,152" style="text-align:center;line-height:1.05">${headlineHtml}</div>
+        <div style="position:absolute;left:78px;right:78px;top:126px;height:780px;display:flex;flex-direction:column;justify-content:center;gap:28px;z-index:4">
+          ${eyebrowHtml}
+          <div class="fitbox" style="flex:1;max-height:640px">
+            <div class="fit" data-fit="82,154" style="text-align:left">${headlineHtml}</div>
           </div>
         </div>
-        <div style="position:absolute;left:80px;right:80px;top:930px;display:flex;flex-direction:column;gap:26px">
-          <div class="k-card" style="border-radius:28px;padding:30px 34px;display:flex;align-items:center;gap:26px">
-            <span style="padding:12px 20px;border-radius:14px;background:${stage1Bg};font-size:18px;font-weight:800;letter-spacing:0.1em;color:${P.subInk};flex-shrink:0">STAGE 01</span>
-            <span style="font-size:32px;font-weight:800;color:${P.ink}">${escapeHtml(triad[0])}</span>
-          </div>
-          <div class="k-card" style="border-radius:28px;padding:30px 34px;display:flex;align-items:center;gap:26px">
-            <span style="padding:12px 20px;border-radius:14px;background:${P.acc2};color:#FFFFFF;font-size:18px;font-weight:800;letter-spacing:0.1em;flex-shrink:0">STAGE 02</span>
-            <span style="font-size:32px;font-weight:800;color:${P.ink}">${escapeHtml(triad[1])}</span>
-          </div>
-          <div class="k-card" style="border-radius:28px;border:3px solid ${P.acc};padding:32px 34px;display:flex;align-items:center;gap:26px">
-            <span style="padding:12px 20px;border-radius:14px;background:${P.acc};color:${P.onAcc};font-size:18px;font-weight:800;letter-spacing:0.1em;flex-shrink:0">LOCKED ✓</span>
-            <span style="font-size:33px;font-weight:800;color:${P.ink}">${escapeHtml(triad[2])}</span>
-          </div>
-        </div>
-        <div style="position:absolute;left:80px;right:80px;bottom:145px;text-align:center;font-size:23px;font-weight:700;letter-spacing:0.08em;color:${P.subInk}">
-          BOOKREEL · ${escapeHtml(pageTag.toUpperCase())}
+        <div class="tilted-paper-shell" style="position:absolute;left:${Math.round((w - cardW) / 2)}px;top:975px;width:${cardW}px;padding:22px;z-index:4">
+          <div class="paper-tab">${escapeHtml(pageTag)} · ${escapeHtml(shortBook.toUpperCase())}</div>
+          ${renderMacroPageStage(cardW - 44, cardH, 6.2, "card")}
         </div>`;
     } else {
-      // 16:9 Landscape (`1280×720`)
+      const cardW = 510;
+      const cardH = 520;
       innerHtml = `
-        <div style="position:absolute;left:56px;top:60px;width:590px;bottom:60px;display:flex;flex-direction:column;justify-content:space-between">
-          <div class="top-pill" style="position:static;transform:none;align-self:flex-start">
-            <span class="top-dot"></span>
-            <span>${escapeHtml(pageTag.toUpperCase())} · BOOKREEL</span>
+        <div style="position:absolute;left:62px;top:58px;width:610px;bottom:58px;display:flex;flex-direction:column;justify-content:center;gap:22px;z-index:4">
+          ${eyebrowHtml}
+          <div class="fitbox" style="flex:1;max-height:430px">
+            <div class="fit" data-fit="54,110" style="text-align:left">${headlineHtml}</div>
           </div>
-          <div class="fitbox" style="flex:1;margin:20px 0">
-            <div class="fit" data-fit="48,106" style="text-align:left">${headlineHtml}</div>
-          </div>
-          <div style="font-size:18px;font-weight:700;letter-spacing:0.08em;color:${P.subInk}">${escapeHtml(shortBook)}</div>
+          ${subhook ? `<div class="subhook" style="font-size:22px">${escapeHtml(subhook)}</div>` : ""}
         </div>
-        <div style="position:absolute;right:52px;top:105px;width:540px;display:flex;flex-direction:column;gap:20px">
-          <div class="k-card" style="border-radius:22px;padding:22px 26px;display:flex;align-items:center;gap:18px">
-            <span style="padding:9px 15px;border-radius:11px;background:${stage1Bg};font-size:14px;font-weight:800;letter-spacing:0.1em;color:${P.subInk};flex-shrink:0">STAGE 01</span>
-            <span style="font-size:23px;font-weight:800;color:${P.ink}">${escapeHtml(triad[0])}</span>
-          </div>
-          <div class="k-card" style="border-radius:22px;padding:22px 26px;display:flex;align-items:center;gap:18px">
-            <span style="padding:9px 15px;border-radius:11px;background:${P.acc2};color:#FFFFFF;font-size:14px;font-weight:800;letter-spacing:0.1em;flex-shrink:0">STAGE 02</span>
-            <span style="font-size:23px;font-weight:800;color:${P.ink}">${escapeHtml(triad[1])}</span>
-          </div>
-          <div class="k-card" style="border-radius:22px;border:2.5px solid ${P.acc};padding:24px 26px;display:flex;align-items:center;gap:18px">
-            <span style="padding:9px 15px;border-radius:11px;background:${P.acc};color:${P.onAcc};font-size:14px;font-weight:800;letter-spacing:0.1em;flex-shrink:0">LOCKED ✓</span>
-            <span style="font-size:24px;font-weight:800;color:${P.ink}">${escapeHtml(triad[2])}</span>
-          </div>
+        <div class="tilted-paper-shell" style="position:absolute;right:52px;top:${Math.round((h - (cardH + 36)) / 2)}px;width:${cardW}px;padding:18px;z-index:4">
+          <div class="paper-tab" style="font-size:12px;padding:6px 14px">${escapeHtml(pageTag)}</div>
+          ${renderMacroPageStage(cardW - 36, cardH, 5.2, "card")}
         </div>`;
     }
   }
@@ -464,112 +430,152 @@ export function buildKineticThumbHtml(opts: {
 <meta charset="utf-8" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@600;700;800;900&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@1,6..72,400;1,6..72,500&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: ${w}px; height: ${h}px; overflow: hidden;
-    background: ${P.bg}; color: ${P.ink};
-    font-family: "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: ${P.bgDeep}; color: ${P.ink};
+    font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
   .frame {
     position: relative; width: ${w}px; height: ${h}px; overflow: hidden;
-    background: ${P.bg};
+    background:
+      radial-gradient(120% 80% at 16% 12%, ${P.bgMid} 0%, transparent 62%),
+      radial-gradient(100% 75% at 88% 86%, ${P.bgSurface} 0%, transparent 64%),
+      ${P.bgDeep};
   }
-  .bg-grid {
-    position: absolute; inset: 0; pointer-events: none;
-    background-image:
-      linear-gradient(to right, ${P.gridLine} 1px, transparent 1px),
-      linear-gradient(to bottom, ${P.gridLine} 1px, transparent 1px);
-    background-size: ${portrait ? 60 : 48}px ${portrait ? 60 : 48}px;
-  }
-  .bokeh-ring {
-    position: absolute; border-radius: 50%;
-    border: ${portrait ? 48 : 36}px solid ${P.accSoft};
-    filter: blur(26px); pointer-events: none;
-  }
-  .bokeh-tl { width: ${portrait ? 520 : 380}px; height: ${portrait ? 520 : 380}px; left: -160px; top: -130px; }
-  .bokeh-br { width: ${portrait ? 500 : 360}px; height: ${portrait ? 500 : 360}px; right: -150px; bottom: -130px; }
-  .aura-tl {
-    position: absolute; left: -180px; top: -150px; width: 680px; height: 680px;
+  .glow-a {
+    position: absolute; left: -200px; top: -180px; width: ${portrait ? 860 : 640}px; height: ${portrait ? 860 : 640}px;
     border-radius: 50%; pointer-events: none;
-    background: radial-gradient(circle, rgba(34,211,238,0.22) 0%, transparent 70%);
+    background: radial-gradient(circle, ${P.glowA} 0%, transparent 68%);
+    filter: blur(40px);
   }
-  .aura-br {
-    position: absolute; right: -180px; bottom: -150px; width: 680px; height: 680px;
+  .glow-b {
+    position: absolute; right: -200px; bottom: -180px; width: ${portrait ? 880 : 640}px; height: ${portrait ? 880 : 640}px;
     border-radius: 50%; pointer-events: none;
-    background: radial-gradient(circle, rgba(168,85,247,0.18) 0%, transparent 70%);
+    background: radial-gradient(circle, ${P.glowB} 0%, transparent 68%);
+    filter: blur(44px);
   }
-  .serif-it { font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-weight: 400; }
-
-  .top-pill {
-    position: absolute; left: 50%; top: 96px; transform: translateX(-50%);
-    height: 52px; padding: 0 30px; border-radius: 999px;
-    background: ${P.cardBg}; border: 1.5px solid ${P.cardBorder};
-    box-shadow: ${P.cardShadow};
-    display: inline-flex; align-items: center; gap: 12px;
-    font-size: ${portrait ? 18 : 15}px; font-weight: 800; letter-spacing: 0.12em;
-    color: ${P.ink}; white-space: nowrap; z-index: 5;
+  .film-grain {
+    position: absolute; inset: 0; pointer-events: none; z-index: 6; opacity: 0.14;
+    background-image: radial-gradient(rgba(255,255,255,0.42) 1px, transparent 1px);
+    background-size: 4px 4px; mix-blend-mode: overlay;
   }
-  .top-dot {
-    width: 11px; height: 11px; border-radius: 50%;
-    background: ${P.acc}; box-shadow: 0 0 12px ${P.acc}; flex-shrink: 0;
+  .editorial-frame {
+    position: absolute; pointer-events: none; z-index: 2;
+    border: 1.5px solid ${P.ruleColor}; border-radius: 28px;
   }
 
-  .k-card {
-    background: ${P.cardBg};
-    border: 1.5px solid ${P.cardBorder};
-    border-radius: 34px;
-    box-shadow: ${P.cardShadow};
+  .eyebrow {
+    display: flex; align-items: center; gap: 16px; flex-shrink: 0;
   }
-  .arch-win {
-    position: relative; border-radius: 22px; overflow: hidden;
-    background: #F5EFE2; border: 1.5px solid rgba(15, 23, 42, 0.12);
+  .eyebrow-bar {
+    width: ${portrait ? 54 : 42}px; height: ${portrait ? 7 : 6}px;
+    border-radius: 99px; background: ${P.markerBg};
+    box-shadow: 0 0 22px ${P.glowB}; flex-shrink: 0;
   }
-  .arch-mark {
-    position: absolute; border-radius: 8px;
-    background: ${P.acc}; opacity: 0.28;
-    box-shadow: 0 0 0 3px ${P.acc};
+  .eyebrow-txt {
+    font-size: ${portrait ? 22 : 17}px; font-weight: 800; letter-spacing: 0.16em;
+    color: ${P.subInk}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
 
-  .fitbox { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .fitbox { display: flex; align-items: center; width: 100%; overflow: hidden; }
   .fit {
-    width: 100%; font-weight: 800; line-height: 1.16 !important; letter-spacing: -0.035em;
-    color: ${P.ink}; padding: 0.1em 0;
+    width: 100%; font-weight: 800; line-height: 1.07 !important; letter-spacing: -0.035em;
+    color: ${P.ink}; padding: 0.14em 0.04em;
+    text-shadow: 0 10px 34px rgba(0, 0, 0, 0.45);
     overflow-wrap: normal; word-break: normal; hyphens: none;
   }
-  .k-hl-pill {
-    display: inline-block; padding: 0.04em 0.24em 0.12em; margin: 0.03em 0.02em;
-    border-radius: 0.24em; background: ${P.acc}; color: ${P.onAcc};
-    box-shadow: 0 12px 30px ${P.accSoft};
-    line-height: 1.06;
+
+  /* Slanted marker highlight behind the climax word — zero descender clipping */
+  .hl-word {
+    position: relative; display: inline-block; padding: 0 0.18em; margin: 0 0.02em;
+    color: ${P.markerInk}; z-index: 1;
+  }
+  .hl-bg {
+    position: absolute; left: 0; right: 0; top: 0.04em; bottom: -0.04em;
+    background: linear-gradient(180deg, ${P.markerBg} 0%, ${P.markerEdge} 100%);
+    border-radius: 0.18em; transform: skewX(-4deg);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36); z-index: -1;
+  }
+  .hl-txt {
+    position: relative; z-index: 2; text-shadow: none;
   }
 
-  .mini-tag {
-    display: inline-flex; align-items: center; padding: 14px 28px;
-    border-radius: 999px; font-size: ${portrait ? 24 : 18}px; font-weight: 700;
-    white-space: nowrap;
-  }
-  .mini-tag-muted {
-    background: ${P.cardBg}; color: ${P.subInk}; border: 2px solid ${P.cardBorder};
-  }
-  .mini-tag-acc {
-    background: ${P.acc}; color: ${P.onAcc}; box-shadow: 0 12px 28px ${P.accSoft};
+  .subhook {
+    font-size: ${portrait ? 31 : 23}px; font-weight: 600; line-height: 1.36;
+    color: ${P.subInk}; max-width: 96%;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
 
-  .vf-br { position: absolute; width: 104px; height: 104px; border-color: ${P.acc}; border-style: solid; border-width: 0; }
-  .vf-tl { border-left-width: 6px; border-top-width: 6px; border-top-left-radius: 18px; }
-  .vf-tr { border-right-width: 6px; border-top-width: 6px; border-top-right-radius: 18px; }
-  .vf-bl { border-left-width: 6px; border-bottom-width: 6px; border-bottom-left-radius: 18px; }
-  .vf-brr { border-right-width: 6px; border-bottom-width: 6px; border-bottom-right-radius: 18px; }
+  .quote-footer { display: flex; flex-direction: column; gap: 22px; }
+  .quote-rule { width: 110px; height: 4px; border-radius: 99px; background: ${P.accent}; opacity: 0.85; }
+  .quote-serif {
+    font-family: "Newsreader", Georgia, serif; font-style: italic; font-weight: 400;
+    font-size: ${portrait ? 38 : 27}px; line-height: 1.32; color: ${P.subInk};
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+
+  .macro-photo {
+    position: relative; overflow: hidden; background: ${P.paperTint};
+  }
+  .macro-photo img {
+    filter: sepia(0.14) contrast(1.18) brightness(0.97);
+  }
+  .macro-photo.card {
+    border-radius: 16px; border: 1px solid rgba(15, 23, 42, 0.14);
+  }
+  .real-marker {
+    position: absolute; border-radius: 8px;
+    background: linear-gradient(180deg, #FEF08A 0%, ${P.markerBg} 70%, ${P.markerEdge} 100%);
+    mix-blend-mode: multiply; opacity: 0.88;
+    box-shadow: 0 0 28px rgba(250, 204, 21, 0.55);
+  }
+  .bleed-vignette, .card-vignette {
+    position: absolute; inset: 0; pointer-events: none;
+  }
+
+  .tilted-paper-shell {
+    background: ${P.paperTint};
+    border-radius: 24px;
+    transform: rotate(-1.6deg);
+    box-shadow:
+      0 36px 80px rgba(0, 0, 0, 0.68),
+      0 8px 24px rgba(0, 0, 0, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+  }
+  .paper-tab {
+    display: inline-block; margin-bottom: 12px; padding: 7px 16px;
+    border-radius: 8px; background: #1E1B18; color: #F8F5EE;
+    font-size: 15px; font-weight: 800; letter-spacing: 0.14em;
+  }
+
+  .macro-fallback {
+    display: flex; flex-direction: column; justify-content: center; padding: 44px;
+    background: linear-gradient(145deg, ${P.bgSurface} 0%, ${P.bgMid} 100%);
+  }
+  .macro-fallback.card {
+    background: ${P.paperTint}; color: #181512; border-radius: 16px;
+  }
+  .quote-glyph {
+    font-family: "Newsreader", Georgia, serif; font-size: 96px; line-height: 0.7;
+    color: ${P.markerBg}; margin-bottom: 14px;
+  }
+  .fallback-serif {
+    font-family: "Newsreader", Georgia, serif; font-style: italic;
+    font-size: ${portrait ? 40 : 30}px; line-height: 1.32;
+  }
 </style>
 </head>
 <body>
   <div class="frame ${variant}">
-    <div class="bg-grid"></div>
-    ${bokehHtml}
+    <div class="glow-a"></div>
+    <div class="glow-b"></div>
     ${innerHtml}
+    <div class="film-grain"></div>
   </div>
 </body>
 </html>`;

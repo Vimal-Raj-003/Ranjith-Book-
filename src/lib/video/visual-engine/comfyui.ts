@@ -36,8 +36,8 @@ const exec = promisify(execFile);
 
 const CLIENT_ID = "bookreel-visual-engine";
 const STARTUP_LOCK_MAX_AGE_MS = 120_000;
-const STARTUP_WAIT_MS = 95_000;
-const IMAGE_GENERATION_TIMEOUT_MS = 180_000;
+const STARTUP_WAIT_MS = 120_000;
+const IMAGE_GENERATION_TIMEOUT_MS = 300_000;
 const VIDEO_GENERATION_TIMEOUT_MS = 360_000;
 
 /** Minimum reclaimable VRAM required for SD 1.5 `--lowvram --force-fp16` portrait generation. */

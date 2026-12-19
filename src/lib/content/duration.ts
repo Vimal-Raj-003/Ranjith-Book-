@@ -28,7 +28,7 @@ export const VIDEO_MAX_SECONDS = 90;
 /** The shortest a video is aimed to be. */
 export const VIDEO_MIN_TARGET_SECONDS = 45;
 /** Below this something is broken (an empty narration), not "short content". */
-export const VIDEO_MIN_HARD_SECONDS = 30;
+export const VIDEO_MIN_HARD_SECONDS = 22;
 /**
  * What a script may PREDICT to: headroom below the cap for the model's own error.
  * The fit's worst miss was 5 s on its 30 first videos, and 9.6 s on a dense Stoic

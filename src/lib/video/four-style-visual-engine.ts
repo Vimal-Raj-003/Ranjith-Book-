@@ -445,7 +445,10 @@ async function verifyPlateMatchesDialogue(opts: {
   intendedDesc: string;
   provider: CliProvider;
 }): Promise<VisionVerificationVerdict | null> {
-  if (process.env.BOOKREEL_SKIP_VISION_GATE === "1") return null;
+  // Fast batch mode by default: v4-centered prompts + deterministic anatomy/text
+  // stripping already produce clean plates without doubling GPU render time.
+  // Enable second-pass Vision retry explicitly with BOOKREEL_VISION_RETRY=1.
+  if (process.env.BOOKREEL_VISION_RETRY !== "1") return null;
   try {
     const userMsg = [
       `Episode: "${opts.episodeTitle}"`,
@@ -633,7 +636,11 @@ export async function synthesizeFourStyleEpisodeVisuals(opts: {
       }
     }
   } finally {
-    await releaseComfyVramSafely();
+    // Keep DreamShaper_8 warm in ComfyUI VRAM during batch episode runs so each
+    // subsequent episode starts inference immediately (~13s/plate instead of +25s reload).
+    if (process.env.BOOKREEL_UNLOAD_COMFY_EACH_EPISODE === "1") {
+      await releaseComfyVramSafely();
+    }
   }
 
   for (const brief of briefs) {

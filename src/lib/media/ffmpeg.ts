@@ -27,7 +27,14 @@ function resolveBin(name: "ffmpeg" | "ffprobe"): string {
     if (fs.existsSync(local)) return local;
   }
   const env = name === "ffmpeg" ? process.env.FFMPEG_PATH : process.env.FFPROBE_PATH;
-  return env || name;
+  if (env) return env;
+  if (process.platform !== "win32") {
+    for (const dir of ["/usr/local/bin", "/usr/bin", "/bin", "/opt/homebrew/bin", "/snap/bin"]) {
+      const candidate = path.join(dir, name);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return name;
 }
 
 export const FFMPEG = resolveBin("ffmpeg");

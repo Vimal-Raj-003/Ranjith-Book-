@@ -165,10 +165,19 @@ export async function sendLoginCode(to: string, code: string) {
   const subject = `${code} is your BookReel sign-in OTP`;
   const body = codeEmail(code);
 
-  // 1. Primary path: Brevo HTTPS API (port 443 — works everywhere including InstaBox)
+  // 1. Primary path: Brevo HTTPS API (port 443 — works everywhere including InstaBox),
+  //    automatically falling back to webhook / Google App Password SMTP if Brevo errors.
   if (brevo) {
-    await deliverViaBrevoHttps(brevo, to, subject, body);
-    return;
+    try {
+      await deliverViaBrevoHttps(brevo, to, subject, body);
+      return;
+    } catch (brevoErr) {
+      if (!hookCfg && !smtpCfg) throw brevoErr;
+      console.warn(
+        "[auth mailer] Brevo HTTPS failed, falling back to configured backup transport:",
+        brevoErr instanceof Error ? brevoErr.message : String(brevoErr),
+      );
+    }
   }
 
   // 2. Optional custom HTTPS webhook

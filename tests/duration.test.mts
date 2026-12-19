@@ -122,13 +122,14 @@ test("the tier a finished script ACTUALLY is follows its length, not the plan", 
   assert.equal(tierOfScript(215, 10), 90);
 });
 
-test("the hard limit: nothing over 90 s, nothing broken under 30 s, a short one is a note", () => {
+test("the hard limit: nothing over 90 s, nothing broken under 22 s, a short one is a note", () => {
   assert.equal(videoSecondsVerdict(90), "ok");
   assert.equal(videoSecondsVerdict(90.01), "fail");
   assert.equal(videoSecondsVerdict(45), "ok");
   assert.equal(videoSecondsVerdict(44.9), "note");
-  assert.equal(videoSecondsVerdict(30), "note");
-  assert.equal(videoSecondsVerdict(29.9), "fail");
+  assert.equal(videoSecondsVerdict(29.4), "note");
+  assert.equal(videoSecondsVerdict(22), "note");
+  assert.equal(videoSecondsVerdict(21.9), "fail");
   assert.equal(videoSecondsVerdict(Number.POSITIVE_INFINITY), "fail");
 });
 

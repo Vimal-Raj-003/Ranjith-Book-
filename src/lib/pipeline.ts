@@ -1202,19 +1202,21 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       bookTitle: episode.book.title,
       audioOffsetSec: AUDIO_OFFSET,
     });
-    const enrichedVisuals = await enrichBeatVisuals({
-      pkg,
-      beats: voice.beats,
-      words: timing.words,
-      scenes: styledScenes,
-      audioOffsetSec: AUDIO_OFFSET,
-      episodeSeed: `${episodeId}::${activeReelModel}`,
-    });
-    const fourStyleOut = await synthesizeFourStyleEpisodeVisuals({
-      episodeId,
-      pkg,
-      targetBeatIndices: beatRoles.bespokeTargetBeatIndices,
-    });
+    const [enrichedVisuals, fourStyleOut] = await Promise.all([
+      enrichBeatVisuals({
+        pkg,
+        beats: voice.beats,
+        words: timing.words,
+        scenes: styledScenes,
+        audioOffsetSec: AUDIO_OFFSET,
+        episodeSeed: `${episodeId}::${activeReelModel}`,
+      }),
+      synthesizeFourStyleEpisodeVisuals({
+        episodeId,
+        pkg,
+        targetBeatIndices: beatRoles.bespokeTargetBeatIndices,
+      }),
+    ]);
     if (fourStyleOut.notes.length > 0) {
       await appendNotes(episodeId, fourStyleOut.notes);
     }
@@ -1445,6 +1447,10 @@ export async function runEpisode(episodeId: string, opts: { approvedScript?: App
       throw err;
     }
     await recordCheck();
+    // Free intermediate HTML/WAV scratch directories once the final .mp4 is on disk
+    // so repeated batch renders never exhaust disk space on G:\.
+    await fs.rm(projectDir, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(path.join(WORK_ROOT, "audio", episodeId), { recursive: true, force: true }).catch(() => {});
 
     // The platform copy has had the whole voiceover, scene-planning and render to
     // finish in, so this almost always returns at once. If the writer is slow the

@@ -215,7 +215,13 @@ export async function generateThumbnails(opts: {
           });
           try {
             page.setDefaultTimeout(NAV_TIMEOUT_MS);
-            await page.setContent(html, { waitUntil: useKinetic ? "domcontentloaded" : "load" });
+            if (useKinetic) {
+              await page.setContent(html, { waitUntil: "load", timeout: 8_000 }).catch(() =>
+                page.setContent(html, { waitUntil: "domcontentloaded" }),
+              );
+            } else {
+              await page.setContent(html, { waitUntil: "load" });
+            }
             await Promise.race([
               page.evaluate(() => document.fonts.ready),
               new Promise((r) => setTimeout(r, 3000)),

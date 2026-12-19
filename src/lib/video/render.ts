@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { FFMPEG, FFPROBE } from "../media/ffmpeg";
 import { npxCommand } from "@/lib/npx";
@@ -19,6 +21,119 @@ const HIDE_SHIM = path
   .split(path.sep)
   .join("/");
 
+const GROUP_OR_WORLD_WRITE = 0o022;
+const STRIP_GROUP_OR_WORLD_WRITE = 0o7755;
+const STICKY_BIT = 0o1000;
+
+/**
+ * Mirrors HyperFrames' `foreignWritablePath` ancestor check (`cacheDir.js`):
+ * every directory at or above `rootDir` must be owned by `uid` or `root` (0)
+ * and must not carry group/world write bits unless it is a sticky parent directory
+ * outside `rootDir` (such as `/tmp` with `01777`).
+ */
+export function isHyperframesPrivateRoot(
+  rootDir: string,
+  uid: number,
+  statFn: (p: string) => fsSync.Stats | undefined = (p) => {
+    try {
+      return fsSync.lstatSync(p);
+    } catch {
+      return undefined;
+    }
+  },
+): boolean {
+  const top = path.resolve(rootDir);
+  const checkChain = (start: string, boundary: string): boolean => {
+    for (let at = start; ; ) {
+      const st = statFn(at);
+      if (st) {
+        if (st.uid !== uid && st.uid !== 0) return false;
+        const insideRoot = at === boundary || at.startsWith(boundary + path.sep);
+        const stickyDir = st.isDirectory() && (st.mode & STICKY_BIT) !== 0;
+        if (!st.isSymbolicLink() && (st.mode & GROUP_OR_WORLD_WRITE) !== 0 && (insideRoot || !stickyDir)) {
+          return false;
+        }
+      }
+      const parent = path.dirname(at);
+      if (parent === at) return true;
+      at = parent;
+    }
+  };
+
+  if (!checkChain(top, top)) return false;
+  try {
+    const realTop = fsSync.realpathSync(top);
+    if (realTop !== top && !checkChain(realTop, realTop)) return false;
+  } catch {
+    // Target may not exist yet; lexical chain already passed.
+  }
+  return true;
+}
+
+/**
+ * Ensures HyperFrames has a strictly private (`0700`) cache directory on Linux /
+ * macOS hosts such as InstaBox containers, where `~/.cache` defaults to `0775`
+ * (`drwxrwxr-x` under Debian's user-private-group umask `0002`) and causes
+ * HyperFrames to abort with `CacheFolderNotPrivate`.
+ */
+export function ensurePosixHyperframesCacheDir(options?: {
+  uid?: number;
+  homeDir?: string;
+  tmpDir?: string;
+  configuredCacheDir?: string;
+}): string | undefined {
+  const uid = options?.uid ?? (typeof process.getuid === "function" ? process.getuid() : undefined);
+  if (uid === undefined) return options?.configuredCacheDir;
+
+  const homeDir = options?.homeDir ?? os.homedir();
+  const tmpDir = options?.tmpDir ?? os.tmpdir();
+
+  // 1. Self-heal owned `~/.cache` and `~/.hyperframes` (`chmod go-w`) so
+  //    HyperFrames' catalog and fallback paths never trip over a `0775` umask dir.
+  for (const name of [".cache", ".hyperframes"]) {
+    const dir = path.join(homeDir, name);
+    try {
+      const st = fsSync.lstatSync(dir);
+      if (st.isDirectory() && st.uid === uid && (st.mode & GROUP_OR_WORLD_WRITE) !== 0) {
+        fsSync.chmodSync(dir, st.mode & STRIP_GROUP_OR_WORLD_WRITE);
+      }
+    } catch {
+      // Absent or unmodifiable; handled by explicit HYPERFRAMES_CACHE_DIR below.
+    }
+  }
+
+  const prepareCandidate = (candidate: string): string | undefined => {
+    try {
+      const resolved = path.resolve(candidate);
+      fsSync.mkdirSync(resolved, { recursive: true, mode: 0o700 });
+      const st = fsSync.lstatSync(resolved);
+      if (st.isDirectory() && st.uid === uid && (st.mode & GROUP_OR_WORLD_WRITE) !== 0) {
+        fsSync.chmodSync(resolved, 0o700);
+      }
+      if (isHyperframesPrivateRoot(resolved, uid)) {
+        return resolved;
+      }
+    } catch {
+      // Try next candidate.
+    }
+    return undefined;
+  };
+
+  const configured = options?.configuredCacheDir?.trim();
+  if (configured) {
+    const ok = prepareCandidate(configured);
+    if (ok) return ok;
+  }
+
+  // Prefer persistent home storage (e.g. `/data/home/.bookreel-hf-cache` on InstaBox)
+  // so downloaded `chrome-headless-shell` survives container restarts; fall back to
+  // sticky `/tmp` (`01777`) if an ancestor above `homeDir` is group-writable.
+  return (
+    prepareCandidate(path.join(homeDir, ".bookreel-hf-cache")) ??
+    prepareCandidate(path.join(tmpDir, `bookreel-hf-cache-${uid}`))
+  );
+}
+
 export function buildRenderCliEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: Record<string, string | undefined> = { ...baseEnv };
   // On Windows, spreading `process.env` into a plain object preserves the mixed-case
@@ -33,17 +148,35 @@ export function buildRenderCliEnv(baseEnv: NodeJS.ProcessEnv = process.env): Nod
     }
   }
   const toolsBin = path.join(process.cwd(), "tools", "bin");
-  const ffmpegDir = path.dirname(FFMPEG);
+  const ffmpegDir = path.isAbsolute(FFMPEG) ? path.dirname(FFMPEG) : "";
   const prefixDirs = [toolsBin, ...(ffmpegDir && ffmpegDir !== "." && ffmpegDir !== toolsBin ? [ffmpegDir] : [])];
   const mergedPath = [...prefixDirs, inheritedPath].filter(Boolean).join(path.delimiter);
   env.PATH = mergedPath;
   env.FFMPEG_PATH = FFMPEG;
   env.FFPROBE_PATH = FFPROBE;
-  env.HYPERFRAMES_FFMPEG_PATH = FFMPEG;
-  env.HYPERFRAMES_FFPROBE_PATH = FFPROBE;
+  // HyperFrames resolves `HYPERFRAMES_FFMPEG_PATH` relative to `cwd` (`projectDir`)
+  // instead of scanning `PATH`, so only forward concrete absolute binary paths; on
+  // Linux where `FFMPEG` might be bare `"ffmpeg"`, let HyperFrames scan `/usr/bin`.
+  if (path.isAbsolute(FFMPEG) && fsSync.existsSync(FFMPEG)) {
+    env.HYPERFRAMES_FFMPEG_PATH = FFMPEG;
+  } else {
+    delete env.HYPERFRAMES_FFMPEG_PATH;
+  }
+  if (path.isAbsolute(FFPROBE) && fsSync.existsSync(FFPROBE)) {
+    env.HYPERFRAMES_FFPROBE_PATH = FFPROBE;
+  } else {
+    delete env.HYPERFRAMES_FFPROBE_PATH;
+  }
   if (process.platform === "win32") {
     env.PATHEXT = baseEnv.PATHEXT || ".COM;.EXE;.BAT;.CMD";
     env.NODE_OPTIONS = `${baseEnv.NODE_OPTIONS ?? ""} --require "${HIDE_SHIM}"`.trim();
+  } else {
+    const safeCache = ensurePosixHyperframesCacheDir({
+      configuredCacheDir: baseEnv.HYPERFRAMES_CACHE_DIR,
+    });
+    if (safeCache) {
+      env.HYPERFRAMES_CACHE_DIR = safeCache;
+    }
   }
   return env as NodeJS.ProcessEnv;
 }
