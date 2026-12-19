@@ -340,14 +340,17 @@ AVAILABLE HIGH-TECH PURE-CODE MODULES (pick a DIFFERENT module for every beat, m
 - "kinetic-command-spotlight": Floating Spotlight search/insight palette dismissing false assumptions and highlighting the core rule with an animated Enter keycap. Best for counterintuitive rules or "why this happens".
 
 STRICT CLARITY RULES:
-1. 100% SCENE MATCH: Every label MUST directly reflect the exact objects/ideas spoken in THAT beat's voiceover. NEVER invent unrelated metaphors, fake statistics, or robot jargon ("Live Telemetry", "Quantum Sync").
-2. SHORT CRISP COPY:
-   - \`kickerTag\`: 2–3 words uppercase (e.g. "COUNTER-HABIT ROUTE", "SPATIAL PRIORITY", "ACTIVE RECALL MODE").
-   - \`stateALabel\` & \`stateBLabel\`: 2–4 plain words each (e.g. "Erase Old Habit" -> "Build Counter Habit", "Silent Re-Reading" -> "Speak From Memory").
-   - \`stateASub\` & \`stateBSub\`: 4–7 plain words explaining A and B.
-   - \`stateCLabel\`: 2–4 plain words (3rd step or outcome).
+1. 100% LITERAL SCENE & EPISODE CONTEXT MATCH:
+   - Every visual card MUST directly depict the SPECIFIC concrete subject of THAT beat and episode.
+   - CRITICAL FOR SHORT PIVOT LINES (like "Here is the trap almost everyone misses" or "Look closely at what happens next"): NEVER write generic filler like "Obvious Clues" or "Hidden Filter"! Read the surrounding episode beats and name the EXACT concrete objects/behaviors of this episode (e.g. in a Bright Colors vs Room Layout episode: stateALabel="Flashy Bright Color", stateBLabel="Useful Room Layout"; in a Tooth-Brushing Routine episode: stateALabel="Skip Tonight Once", stateBLabel="Tomorrow Excuse Trap").
+   - NEVER invent fake statistics or robot jargon ("Live Telemetry", "Quantum Sync").
+2. SHORT CRISP VISUAL TAGS (keep text brief so the visual icons & diagrams dominate):
+   - \`kickerTag\`: 2–3 words uppercase naming the specific topic (e.g. "COUNTER-HABIT ROUTE", "ROOM OVER COLOR", "ROUTINE SKIP TRAP").
+   - \`stateALabel\` & \`stateBLabel\`: 2–4 concrete words each (e.g. "Erase Old Habit" -> "Form Counter Habit", "Loud Bright Color" -> "Room Spatial Map").
+   - \`stateASub\` & \`stateBSub\`: 4–6 plain words explaining A and B visually.
+   - \`stateCLabel\`: 2–4 concrete words (a 2nd concrete distractor for "spotlight-xray-scanner", or 3rd outcome step for "isometric-step-cascade" / "habit-loop-rings").
    - \`helperCaption\`: 6–10 plain words summarizing what the scene shows.
-   - \`iconQueryA\`, \`iconQueryB\`, \`iconQueryC\`: 2–3 concrete English nouns for vector icon lookup (e.g. "brain route", "microphone wave", "book lock", "coffee mug", "target eye").
+   - \`iconQueryA\`, \`iconQueryB\`, \`iconQueryC\`: 2–3 concrete physical English nouns for vector icon lookup (e.g. "palette sparkles", "home layout", "coffee mug", "brain lock", "git branch bolt", "microphone wave").
 
 Return ONLY valid JSON:
 {
@@ -644,36 +647,36 @@ export function renderHighTechPureCodeScene(opts: {
       ${topPillHtml}
 
       <!-- Cutout Card A (Top-Left) -->
-      <div id="${cardAId}" style="position:absolute;left:68px;top:258px;width:596px;padding:22px 24px 26px;background:${pal.cardBg};border-radius:20px;border:2px solid ${pal.border2};box-shadow:${glassShadow};z-index:5">
-        <div style="position:absolute;left:50%;top:-16px;transform:translateX(-50%) rotate(-3deg);width:154px;height:34px;background:${tapeColor};border-radius:4px"></div>
+      <div id="${cardAId}" style="position:absolute;left:64px;top:296px;width:608px;padding:24px 26px 28px;background:${pal.cardBg};border-radius:22px;border:2px solid ${pal.border2};box-shadow:${glassShadow};z-index:5">
+        <div style="position:absolute;left:50%;top:-16px;transform:translateX(-50%) rotate(-3deg);width:158px;height:34px;background:${tapeColor};border-radius:4px"></div>
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
-          <span style="padding:6px 14px;border-radius:8px;background:${pal.surface2};color:${pal.subInk};font-size:13px;font-weight:900;letter-spacing:0.12em">01 · TRIGGER / BEFORE</span>
+          <span style="padding:6px 14px;border-radius:8px;background:${pal.surface2};color:${pal.subInk};font-size:13px;font-weight:900;letter-spacing:0.12em">01 · ${esc(spec.stateALabel.toUpperCase())}</span>
           <span style="font-size:13px;font-weight:800;color:${pal.mutedInk}">${esc(spec.kickerTag)}</span>
         </div>
-        <div style="display:flex;align-items:center;gap:22px;padding:22px;border-radius:16px;background:${pal.surface2};border:1.5px dashed ${pal.border2}">
-          <div style="width:96px;height:96px;border-radius:24px;background:${pal.cardBg};border:2px solid ${pal.border2};display:flex;align-items:center;justify-content:center;flex-shrink:0">
-            ${renderDrawableIcon(spec.iconA, 52, pal.subInk, icoAId)}
+        <div style="display:flex;align-items:center;gap:24px;padding:24px;border-radius:18px;background:${pal.surface2};border:1.6px dashed ${pal.border2}">
+          <div style="width:114px;height:114px;border-radius:28px;background:${pal.cardBg};border:2px solid ${pal.border2};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+            ${renderDrawableIcon(spec.iconA, 64, pal.subInk, icoAId)}
           </div>
           <div style="min-width:0">
-            <div style="font-size:29px;font-weight:850;color:${pal.ink};line-height:1.15">${esc(spec.stateALabel)}</div>
-            <div style="font-size:19px;font-weight:600;color:${pal.subInk};margin-top:7px;line-height:1.3">${esc(spec.stateASub)}</div>
+            <div style="font-size:30px;font-weight:850;color:${pal.ink};line-height:1.15">${esc(spec.stateALabel)}</div>
+            <div style="font-size:19.5px;font-weight:600;color:${pal.subInk};margin-top:8px;line-height:1.3">${esc(spec.stateASub)}</div>
           </div>
         </div>
       </div>
 
       <!-- Cutout Card B (Bottom-Right Highlighted) -->
-      <div id="${cardBId}" style="position:absolute;right:68px;top:698px;width:612px;padding:22px 24px 26px;background:${pal.cardBg};border-radius:20px;border:2.8px solid ${pal.acc};box-shadow:${glassShadow};z-index:6">
-        <div style="position:absolute;left:50%;top:-16px;transform:translateX(-50%) rotate(2.8deg);width:158px;height:34px;background:${tapeColor};border-radius:4px"></div>
+      <div id="${cardBId}" style="position:absolute;right:64px;top:752px;width:624px;padding:24px 26px 28px;background:${pal.cardBg};border-radius:22px;border:2.8px solid ${pal.acc};box-shadow:${glassShadow};z-index:6">
+        <div style="position:absolute;left:50%;top:-16px;transform:translateX(-50%) rotate(2.8deg);width:162px;height:34px;background:${tapeColor};border-radius:4px"></div>
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
-          <span style="padding:6px 16px;border-radius:8px;background:${pal.acc};color:${pal.onAcc};font-size:13px;font-weight:900;letter-spacing:0.12em">✓ 02 · WHAT ACTUALLY WORKS</span>
+          <span style="padding:6px 16px;border-radius:8px;background:${pal.acc};color:${pal.onAcc};font-size:13px;font-weight:900;letter-spacing:0.12em">✓ 02 · ${esc(spec.stateBLabel.toUpperCase())}</span>
         </div>
-        <div style="display:flex;align-items:center;gap:22px;padding:22px;border-radius:16px;background:${pal.accSoft};border:1.8px solid ${pal.acc}">
-          <div style="width:98px;height:98px;border-radius:24px;background:${pal.acc};display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 12px 28px ${pal.accSoft}">
-            ${renderDrawableIcon(spec.iconB, 54, pal.onAcc, icoBId, "✓")}
+        <div style="display:flex;align-items:center;gap:24px;padding:24px;border-radius:18px;background:${pal.accSoft};border:1.8px solid ${pal.acc}">
+          <div style="width:116px;height:116px;border-radius:28px;background:${pal.acc};display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 14px 32px ${pal.accSoft}">
+            ${renderDrawableIcon(spec.iconB, 66, pal.onAcc, icoBId, "✓")}
           </div>
           <div style="min-width:0">
-            <div style="font-size:30px;font-weight:900;color:${pal.ink};line-height:1.15">${esc(spec.stateBLabel)}</div>
-            <div style="font-size:19.5px;font-weight:700;color:${pal.subInk};margin-top:7px;line-height:1.3">${esc(spec.stateBSub)}</div>
+            <div style="font-size:31px;font-weight:900;color:${pal.ink};line-height:1.15">${esc(spec.stateBLabel)}</div>
+            <div style="font-size:20px;font-weight:700;color:${pal.subInk};margin-top:8px;line-height:1.3">${esc(spec.stateBSub)}</div>
           </div>
         </div>
       </div>
@@ -681,9 +684,9 @@ export function renderHighTechPureCodeScene(opts: {
       <!-- Single Clean Curved Callout Arrow Connecting Card A -> Card B -->
       <svg viewBox="0 0 1080 1920" width="1080" height="1920" fill="none" style="position:absolute;inset:0;pointer-events:none;z-index:7">
         <g id="${arrId}" stroke-dasharray="520" stroke-dashoffset="520">
-          <path d="M 688 430 C 824 448, 862 560, 804 674" stroke="${pal.accSoft}" stroke-width="18" stroke-linecap="round"/>
-          <path d="M 688 430 C 824 448, 862 560, 804 674" stroke="${pal.acc}" stroke-width="6" stroke-linecap="round"/>
-          <path d="M 782 646 L 803 678 L 832 654" stroke="${pal.acc}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M 696 476 C 832 494, 868 608, 808 724" stroke="${pal.accSoft}" stroke-width="18" stroke-linecap="round"/>
+          <path d="M 696 476 C 832 494, 868 608, 808 724" stroke="${pal.acc}" stroke-width="6" stroke-linecap="round"/>
+          <path d="M 786 696 L 807 728 L 836 704" stroke="${pal.acc}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
         </g>
       </svg>
 
@@ -717,7 +720,7 @@ export function renderHighTechPureCodeScene(opts: {
 
     return `
       ${topPillHtml}
-      <div id="${boardId}" style="position:absolute;left:64px;right:64px;top:256px;padding:34px 32px;border-radius:38px;background:${glassBg};border:2px solid ${glassBorder};box-shadow:${glassShadow};backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);z-index:6">
+      <div id="${boardId}" style="position:absolute;left:64px;right:64px;top:315px;padding:36px 34px;border-radius:38px;background:${glassBg};border:2px solid ${glassBorder};box-shadow:${glassShadow};backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);z-index:6">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
           <span style="font-size:14px;font-weight:900;letter-spacing:0.15em;color:${pal.acc}">⚡ PATHWAY ROUTING · ${esc(spec.kickerTag)}</span>
           <span style="padding:6px 16px;border-radius:999px;background:${pal.accSoft};color:${pal.acc};font-size:13px;font-weight:900">REROUTED ✓</span>
@@ -788,7 +791,7 @@ export function renderHighTechPureCodeScene(opts: {
 
     return `
       ${topPillHtml}
-      <div style="position:absolute;left:54px;right:54px;top:276px;display:grid;grid-template-columns:1fr 1fr;gap:24px;height:810px;align-items:stretch;z-index:6">
+      <div style="position:absolute;left:54px;right:54px;top:325px;display:grid;grid-template-columns:1fr 1fr;gap:24px;height:810px;align-items:stretch;z-index:6">
         <!-- Left Mistake / Old Assumption Card -->
         <div id="${leftId}" style="border-radius:34px;padding:30px 26px;background:${mutedCardBg};border:2px solid ${dangerTint};display:flex;flex-direction:column;justify-content:space-between;box-shadow:${glassShadow}">
           <div>
@@ -851,7 +854,7 @@ export function renderHighTechPureCodeScene(opts: {
 
     return `
       ${topPillHtml}
-      <div id="${winId}" style="position:absolute;left:68px;right:68px;top:270px;padding:38px 36px;border-radius:40px;background:${glassBg};border:2.2px solid ${pal.acc};box-shadow:${glassShadow};backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);z-index:6">
+      <div id="${winId}" style="position:absolute;left:68px;right:68px;top:320px;padding:38px 36px;border-radius:40px;background:${glassBg};border:2.2px solid ${pal.acc};box-shadow:${glassShadow};backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);z-index:6">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:28px">
           <span style="font-size:14px;font-weight:900;letter-spacing:0.15em;color:${pal.acc}">● MODE SWITCH · ${esc(spec.kickerTag)}</span>
           <span style="font-size:13.5px;font-weight:800;color:${pal.subInk}">LIVE CONTROL</span>
@@ -917,7 +920,7 @@ export function renderHighTechPureCodeScene(opts: {
 
     return `
       ${topPillHtml}
-      <div id="${stageId}" style="position:absolute;left:68px;right:68px;top:262px;padding:34px 32px;border-radius:38px;background:${glassBg};border:2px solid ${glassBorder};box-shadow:${glassShadow};overflow:hidden;z-index:6">
+      <div id="${stageId}" style="position:absolute;left:68px;right:68px;top:315px;padding:36px 34px;border-radius:38px;background:${glassBg};border:2px solid ${glassBorder};box-shadow:${glassShadow};overflow:hidden;z-index:6">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:22px">
           <span style="font-size:14px;font-weight:900;letter-spacing:0.15em;color:${pal.acc}">◎ ATTENTION SCANNER · ${esc(spec.kickerTag)}</span>
           <span style="padding:6px 14px;border-radius:999px;background:${pal.accSoft};color:${pal.acc};font-size:12.5px;font-weight:900">LOCKED ON TARGET</span>
@@ -927,33 +930,43 @@ export function renderHighTechPureCodeScene(opts: {
         <div id="${beamId}" style="position:absolute;left:0;right:0;top:95px;height:6px;background:linear-gradient(90deg, transparent 0%, ${pal.acc} 20%, ${pal.acc2} 80%, transparent 100%);box-shadow:0 0 28px 6px ${pal.acc};z-index:9;pointer-events:none"></div>
 
         <div style="display:flex;flex-direction:column;gap:20px">
-          <!-- Filtered Noise Row 1 -->
+          <!-- Filtered Noise Row 1 (Scene-Specific Ignored Item A) -->
           <div id="${row1Id}" style="display:flex;align-items:center;justify-content:space-between;padding:22px 26px;border-radius:24px;background:${mutedCardBg};border:1.5px solid ${pal.border2}">
-            <div>
-              <div style="font-size:25px;font-weight:800;color:${pal.ink}">${esc(spec.stateALabel)}</div>
-              <div style="font-size:18px;font-weight:600;color:${pal.subInk};margin-top:4px">${esc(spec.stateASub)}</div>
+            <div style="display:flex;align-items:center;gap:18px">
+              <div style="width:58px;height:58px;border-radius:16px;background:${pal.surface2};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                ${renderDrawableIcon(spec.iconA, 32, pal.subInk, uid("sxia"), "✕")}
+              </div>
+              <div>
+                <div style="font-size:25px;font-weight:800;color:${pal.ink}">${esc(spec.stateALabel)}</div>
+                <div style="font-size:18px;font-weight:600;color:${pal.subInk};margin-top:3px">${esc(spec.stateASub)}</div>
+              </div>
             </div>
             <span style="padding:6px 14px;border-radius:10px;background:${pal.surface2};color:${pal.mutedInk};font-size:13px;font-weight:900">BYPASSED</span>
           </div>
 
-          <!-- Filtered Noise Row 2 -->
+          <!-- Filtered Noise Row 2 (Scene-Specific Secondary Item C) -->
           <div id="${row2Id}" style="display:flex;align-items:center;justify-content:space-between;padding:22px 26px;border-radius:24px;background:${mutedCardBg};border:1.5px solid ${pal.border2}">
-            <div>
-              <div style="font-size:25px;font-weight:800;color:${pal.ink}">Surface Distraction</div>
-              <div style="font-size:18px;font-weight:600;color:${pal.subInk};margin-top:4px">Fails to hold real priority</div>
+            <div style="display:flex;align-items:center;gap:18px">
+              <div style="width:58px;height:58px;border-radius:16px;background:${pal.surface2};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                ${renderDrawableIcon(spec.iconC, 32, pal.subInk, uid("sxic"), "·")}
+              </div>
+              <div>
+                <div style="font-size:25px;font-weight:800;color:${pal.ink}">${esc(spec.stateCLabel)}</div>
+                <div style="font-size:18px;font-weight:600;color:${pal.subInk};margin-top:3px">Secondary detail filtered out</div>
+              </div>
             </div>
             <span style="padding:6px 14px;border-radius:10px;background:${pal.surface2};color:${pal.mutedInk};font-size:13px;font-weight:900">FILTERED</span>
           </div>
 
           <!-- Locked True Priority Row 3 -->
           <div id="${row3Id}" style="display:flex;align-items:center;gap:22px;padding:26px 28px;border-radius:28px;background:${pal.accSoft};border:2.8px solid ${pal.acc};box-shadow:0 18px 46px ${pal.accSoft}">
-            <div style="width:88px;height:88px;border-radius:24px;background:${pal.acc};display:flex;align-items:center;justify-content:center;flex-shrink:0">
-              ${renderDrawableIcon(spec.iconB, 48, pal.onAcc, icoBId, "◎")}
+            <div style="width:94px;height:94px;border-radius:26px;background:${pal.acc};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+              ${renderDrawableIcon(spec.iconB, 52, pal.onAcc, icoBId, "◎")}
             </div>
             <div style="flex:1;min-width:0">
               <div style="font-size:13px;font-weight:900;letter-spacing:0.14em;color:${pal.acc}">● TRUE PRIORITY DETECTED</div>
-              <div style="font-size:30px;font-weight:900;color:${pal.ink};margin-top:4px">${esc(spec.stateBLabel)}</div>
-              <div style="font-size:19.5px;font-weight:700;color:${pal.subInk};margin-top:5px">${esc(spec.stateBSub)}</div>
+              <div style="font-size:31px;font-weight:900;color:${pal.ink};margin-top:4px">${esc(spec.stateBLabel)}</div>
+              <div style="font-size:20px;font-weight:700;color:${pal.subInk};margin-top:5px">${esc(spec.stateBSub)}</div>
             </div>
           </div>
         </div>
@@ -1058,7 +1071,7 @@ export function renderHighTechPureCodeScene(opts: {
 
     return `
       ${topPillHtml}
-      <div id="${winId}" style="position:absolute;left:68px;right:68px;top:268px;padding:36px 34px;border-radius:40px;background:${glassBg};border:2.4px solid ${pal.acc};box-shadow:${glassShadow};backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);z-index:6">
+      <div id="${winId}" style="position:absolute;left:68px;right:68px;top:330px;padding:38px 36px;border-radius:40px;background:${glassBg};border:2.4px solid ${pal.acc};box-shadow:${glassShadow};backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);z-index:6">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px">
           <div style="display:flex;align-items:center;gap:10px">
             <span style="width:12px;height:12px;border-radius:50%;background:${pal.acc};box-shadow:0 0 14px ${pal.acc}"></span>
@@ -1124,7 +1137,7 @@ export function renderHighTechPureCodeScene(opts: {
 
     return `
       ${topPillHtml}
-      <div id="${cardId}" style="position:absolute;left:68px;right:68px;top:268px;padding:38px 36px;border-radius:40px;background:${glassBg};border:2.2px solid ${glassBorder};box-shadow:${glassShadow};backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);z-index:6">
+      <div id="${cardId}" style="position:absolute;left:68px;right:68px;top:335px;padding:38px 36px;border-radius:40px;background:${glassBg};border:2.2px solid ${glassBorder};box-shadow:${glassShadow};backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);z-index:6">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:30px">
           <span style="font-size:14px;font-weight:900;letter-spacing:0.15em;color:${pal.acc}">▊ IMPACT COMPARISON · ${esc(spec.kickerTag)}</span>
           ${
@@ -1194,7 +1207,7 @@ export function renderHighTechPureCodeScene(opts: {
 
     return `
       ${topPillHtml}
-      <div id="${cardId}" style="position:absolute;left:68px;right:68px;top:268px;padding:36px;border-radius:40px;background:${glassBg};border:2.2px solid ${glassBorder};box-shadow:${glassShadow};z-index:6">
+      <div id="${cardId}" style="position:absolute;left:68px;right:68px;top:335px;padding:38px;border-radius:40px;background:${glassBg};border:2.2px solid ${glassBorder};box-shadow:${glassShadow};z-index:6">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
           <span style="font-size:14px;font-weight:900;letter-spacing:0.15em;color:${pal.acc}">📈 TRAJECTORY SHIFT · ${esc(spec.kickerTag)}</span>
           <span style="font-size:14px;font-weight:800;color:${pal.subInk}">${esc(spec.stateBLabel)}</span>
@@ -1256,7 +1269,7 @@ export function renderHighTechPureCodeScene(opts: {
 
     return `
       ${topPillHtml}
-      <div id="${stageId}" style="position:absolute;left:64px;right:64px;top:256px;height:830px;border-radius:40px;background:${glassBg};border:2.2px solid ${glassBorder};box-shadow:${glassShadow};z-index:6;overflow:hidden">
+      <div id="${stageId}" style="position:absolute;left:64px;right:64px;top:305px;height:830px;border-radius:40px;background:${glassBg};border:2.2px solid ${glassBorder};box-shadow:${glassShadow};z-index:6;overflow:hidden">
         <svg viewBox="0 0 952 830" width="952" height="830" fill="none" style="position:absolute;inset:0">
           <circle cx="476" cy="420" r="245" stroke="${pal.border2}" stroke-width="3" stroke-dasharray="10 10"/>
           <circle cx="476" cy="420" r="185" stroke="${pal.accSoft}" stroke-width="18"/>

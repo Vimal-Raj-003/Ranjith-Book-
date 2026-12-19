@@ -130,6 +130,9 @@ interface RuntimeCmd {
     | "counter"
     | "wordIn"
     | "kwPill"
+    | "subChunk"
+    | "wordFocus"
+    | "kwTxtFlip"
     | "book3dTilt"
     | "rackFocus"
     | "liftCutout"
@@ -1255,28 +1258,128 @@ export function buildProMotionComposition(input: ProMotionBuildInput): ProMotion
       </div>`;
   };
 
+  const chunkBeatWordsForSubtitles = (words: MappedBeatWord[]): MappedBeatWord[][] => {
+    if (words.length === 0) return [];
+    const sentenceChunks: MappedBeatWord[][] = [];
+    let curSentence: MappedBeatWord[] = [];
+
+    for (const w of words) {
+      curSentence.push(w);
+      if (/[.!?]["')\]]*$/.test(w.text) || /[;:—–]$/.test(w.text)) {
+        sentenceChunks.push(curSentence);
+        curSentence = [];
+      }
+    }
+    if (curSentence.length > 0) sentenceChunks.push(curSentence);
+
+    const finalChunks: MappedBeatWord[][] = [];
+    for (const sent of sentenceChunks) {
+      let i = 0;
+      while (i < sent.length) {
+        const remaining = sent.length - i;
+        if (remaining <= 6) {
+          const remChars = sent.slice(i).reduce((s, x) => s + x.text.length + 1, 0);
+          if (remChars <= 42 || remaining <= 4) {
+            finalChunks.push(sent.slice(i));
+            break;
+          }
+        }
+        // Avoid leaving a 1-2 word orphan tail by splitting 7..8 words into two balanced halves (e.g. 4 + 3)
+        let take = remaining === 7 ? 4 : remaining === 8 ? 4 : Math.min(5, remaining);
+        let accChars = 0;
+        for (let k = 0; k < take; k++) {
+          const wText = sent[i + k].text;
+          accChars += wText.length + 1;
+          if (k >= 2 && /[,]$/.test(wText)) {
+            take = k + 1;
+            break;
+          }
+          if (k >= 2 && accChars > 38) {
+            take = k + 1;
+            break;
+          }
+        }
+        if (sent.length - (i + take) === 1 && take >= 4) {
+          take -= 1;
+        }
+        finalChunks.push(sent.slice(i, i + take));
+        i += take;
+      }
+    }
+    return finalChunks;
+  };
+
   const renderLiveTypeStage = (
     b: ParsedBeatCopy,
     override?: { ink: string; pillBg: string; pillFg: string; shadow?: string },
   ): string => {
-    const totalChars = b.words.reduce((s, w) => s + w.text.length + 1, 0);
-    const fontSize = totalChars > 112 ? 40 : totalChars > 80 ? 44 : 49;
-    const inkStyle = override ? `color:${override.ink};${override.shadow ? `text-shadow:${override.shadow};` : ""}` : "";
-    const pillBgStyle = override ? `background:${override.pillBg};box-shadow:0 8px 26px ${override.pillBg}66` : "";
-    const pillFgStyle = override ? `color:${override.pillFg};text-shadow:none` : "";
-    const spans = b.words
-      .map((mw) => {
-        const wId = uid("kw");
-        cmds.push({ op: "wordIn", sel: `#${wId}`, at: mw.startSec, dur: 0.24 });
-        if (mw.isKeyword) {
-          const pId = uid("kp");
-          cmds.push({ op: "kwPill", sel: `#${pId}`, at: mw.startSec, dur: 0.3 });
-          return `<span class="kw kw-em" id="${wId}"><span class="kw-pill" id="${pId}" style="${pillBgStyle}"></span><span class="kw-em-txt" style="${pillFgStyle}">${esc(mw.text)}</span></span>`;
-        }
-        return `<span class="kw" id="${wId}">${esc(mw.text)}</span>`;
-      })
-      .join(" ");
-    return `<div class="type-stage" style="font-size:${fontSize}px;${inkStyle}">${spans}</div>`;
+    const chunks = chunkBeatWordsForSubtitles(b.words);
+    if (chunks.length === 0) return "";
+
+    const activeInk = override?.ink ?? pal.ink;
+    const activePillBg = override?.pillBg ?? pal.acc;
+    const activePillFg = override?.pillFg ?? pal.onAcc;
+    const textShadowCss =
+      override?.shadow ??
+      (pal.dark ? "0 6px 26px rgba(0,0,0,0.72)" : "0 2px 14px rgba(15,23,42,0.06)");
+    const pillGlowCss = pal.dark
+      ? `0 0 42px ${activePillBg}88, 0 10px 28px rgba(0,0,0,0.55)`
+      : `0 12px 32px ${activePillBg}55, 0 3px 10px ${activePillBg}33`;
+
+    const chunkHtmlList = chunks.map((chunk, ci) => {
+      const chId = uid("schk");
+      const chunkStart = ci === 0 ? Math.max(b.startSec, chunk[0].startSec - 0.08) : chunk[0].startSec;
+      const nextChunkStart = ci < chunks.length - 1 ? chunks[ci + 1][0].startSec : -1;
+      const chunkChars = chunk.reduce((s, w) => s + w.text.length + 1, 0);
+      const fontSize = chunkChars > 36 ? 50 : 56;
+
+      // Pick 1 best hero keyword in this 3-6 word phrase chunk (like option_4 & option_3!)
+      let heroIdx = chunk.findIndex((w) => w.isKeyword);
+      if (heroIdx < 0) {
+        let bestLen = 0;
+        chunk.forEach((w, wi) => {
+          const cl = w.clean.toLowerCase();
+          if (cl.length >= 4 && !STOPWORDS.has(cl) && cl.length > bestLen) {
+            bestLen = cl.length;
+            heroIdx = wi;
+          }
+        });
+      }
+
+      cmds.push({
+        op: "subChunk",
+        sel: `#${chId}`,
+        at: +chunkStart.toFixed(3),
+        dur: 0.22,
+        a: nextChunkStart > 0 ? +nextChunkStart.toFixed(3) : -1,
+      });
+
+      const wordSpans = chunk
+        .map((mw, wi) => {
+          const wId = uid("kw");
+          if (wi === heroIdx) {
+            const pId = uid("kp");
+            const tId = uid("kt");
+            cmds.push({ op: "kwPill", sel: `#${pId}`, at: mw.startSec, dur: 0.28 });
+            cmds.push({
+              op: "kwTxtFlip",
+              sel: `#${tId}`,
+              at: mw.startSec,
+              dur: 0.16,
+              prefix: activeInk,
+              suffix: activePillFg,
+            });
+            return `<span class="kw kw-em" id="${wId}"><span class="kw-pill" id="${pId}" style="background:${activePillBg};box-shadow:${pillGlowCss}"></span><span class="kw-em-txt" id="${tId}" style="color:${activeInk}">${esc(mw.text)}</span></span>`;
+          }
+          cmds.push({ op: "wordFocus", sel: `#${wId}`, at: mw.startSec, dur: 0.22 });
+          return `<span class="kw" id="${wId}" style="color:${activeInk};text-shadow:${textShadowCss}">${esc(mw.text)}</span>`;
+        })
+        .join(" ");
+
+      return `<div class="sub-chunk" id="${chId}" style="font-size:${fontSize}px">${wordSpans}</div>`;
+    });
+
+    return `<div class="type-stage">${chunkHtmlList.join("")}</div>`;
   };
 
   // =========================================================================
@@ -2419,23 +2522,28 @@ function finalizeProMotionHtml(opts: {
   }
 
   .type-stage {
-    position: absolute; left: 78px; width: 924px; bottom: 186px;
-    display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center;
-    column-gap: 14px; row-gap: 13px; z-index: 8;
-    text-align: center; font-weight: 800; letter-spacing: -0.028em; line-height: 1.22;
-    color: ${pal.ink};
+    position: absolute; left: 64px; right: 64px; bottom: 162px; height: 200px;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 8; pointer-events: none;
+  }
+  .sub-chunk {
+    position: absolute; left: 0; right: 0;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    column-gap: 15px; row-gap: 12px;
+    text-align: center; font-weight: 850; letter-spacing: -0.032em; line-height: 1.24;
+    color: ${pal.ink}; opacity: 0; visibility: hidden;
   }
   .kw {
     display: inline-flex; align-items: center; position: relative;
-    padding: 3px 5px; will-change: transform, opacity;
+    padding: 3px 4px; will-change: transform, opacity;
   }
-  .kw-em { padding: 4px 18px; border-radius: 16px; overflow: hidden; }
+  .kw-em { padding: 5px 22px; border-radius: 20px; overflow: visible; margin: 0 3px; }
   .kw-pill {
-    position: absolute; inset: 0; border-radius: 16px;
+    position: absolute; inset: 0; border-radius: 20px;
     background: ${pal.acc};
-    transform-origin: left center; transform: scaleX(0); z-index: 0;
+    transform-origin: center center; opacity: 0; transform: scale(0.76); z-index: 0;
   }
-  .kw-em-txt { position: relative; z-index: 1; font-weight: 800; color: ${pal.onAcc}; }
+  .kw-em-txt { position: relative; z-index: 1; font-weight: 900; text-shadow: none; }
 </style>
 </head>
 <body>
@@ -2591,6 +2699,37 @@ function finalizeProMotionHtml(opts: {
         { xPercent: 420, duration: c.dur, ease: "power2.inOut", immediateRender: false },
         c.at
       );
+    } else if (c.op === "subChunk") {
+      gsap.set(el, { autoAlpha: 0, y: 14, scale: 0.96 });
+      tl.fromTo(
+        el,
+        { autoAlpha: 0, y: 14, scale: 0.96 },
+        { autoAlpha: 1, y: 0, scale: 1, duration: c.dur, ease: "power3.out", immediateRender: false },
+        c.at
+      );
+      if (c.a && c.a > 0) {
+        var fadeAt = Math.max(c.at + c.dur + 0.04, c.a - 0.11);
+        tl.to(el, { autoAlpha: 0, y: -8, scale: 0.98, duration: Math.max(0.08, c.a - fadeAt), ease: "power2.in", immediateRender: false }, fadeAt);
+        tl.set(el, { autoAlpha: 0 }, c.a);
+      }
+    } else if (c.op === "wordFocus") {
+      gsap.set(el, { opacity: 0.72, scale: 1 });
+      tl.fromTo(
+        el,
+        { opacity: 0.72, scale: 0.98 },
+        { opacity: 1, scale: 1.04, duration: 0.14, ease: "power2.out", immediateRender: false },
+        c.at
+      );
+      tl.to(el, { scale: 1, duration: 0.14, ease: "sine.out", immediateRender: false }, c.at + 0.14);
+    } else if (c.op === "kwTxtFlip") {
+      gsap.set(el, { color: c.prefix || "#FFFFFF", scale: 1 });
+      tl.fromTo(
+        el,
+        { color: c.prefix || "#FFFFFF", scale: 0.95 },
+        { color: c.suffix || "#04101D", scale: 1.03, duration: c.dur, ease: "back.out(1.7)", immediateRender: false },
+        c.at
+      );
+      tl.to(el, { scale: 1, duration: 0.14, ease: "sine.out", immediateRender: false }, c.at + c.dur);
     } else if (c.op === "wordIn") {
       gsap.set(el, { autoAlpha: 0, y: 16, scale: 0.92 });
       tl.fromTo(
@@ -2600,8 +2739,13 @@ function finalizeProMotionHtml(opts: {
         c.at
       );
     } else if (c.op === "kwPill") {
-      gsap.set(el, { scaleX: 0, transformOrigin: "left center" });
-      tl.fromTo(el, { scaleX: 0 }, { scaleX: 1, duration: c.dur, ease: "expo.out", immediateRender: false }, c.at);
+      gsap.set(el, { autoAlpha: 0, scale: 0.74, transformOrigin: "center center" });
+      tl.fromTo(
+        el,
+        { autoAlpha: 0, scale: 0.74 },
+        { autoAlpha: 1, scale: 1, duration: c.dur, ease: "back.out(1.75)", immediateRender: false },
+        c.at
+      );
     } else if (c.op === "draw") {
       gsap.set(el, { strokeDashoffset: c.dash });
       tl.fromTo(el, { strokeDashoffset: c.dash }, { strokeDashoffset: 0, duration: c.dur, ease: "power3.out", immediateRender: false }, c.at);
