@@ -296,10 +296,29 @@ async function runSlot(
     await setSlot(slot.id, { status: outcome.status, note: outcome.note, publishJobId: job?.id ?? null });
     return { stop: outcome.stop, attempted: true };
   } catch (err) {
-    if ((options.platform ?? "youtube") === "youtube") await stopYouTubeRetry(slot.episodeId, err).catch(() => {});
+    const targetPlatform = options.platform ?? "youtube";
+    if (targetPlatform === "youtube") await stopYouTubeRetry(slot.episodeId, err).catch(() => {});
     const message = err instanceof Error && err.message ? err.message : "The upload could not be started.";
     // The engine already refuses a second upload; if it says so, that is "already there", not a failure.
     const already = isAppError(err) && err.code === "already_on_platform";
+    if (!already) {
+      const nextStatus =
+        isAppError(err) && (err.code === "requires_connection" || err.code === "no_browser_publisher")
+          ? "REQUIRES_CONNECTION"
+          : "FAILED";
+      await prisma.publishJob
+        .updateMany({
+          where: {
+            episodeId: slot.episodeId,
+            platform: targetPlatform,
+            mode: "browser",
+            status: "QUEUED",
+            externalId: null,
+          },
+          data: { status: nextStatus, retryAt: null, lastError: message },
+        })
+        .catch(() => {});
+    }
     await setSlot(slot.id, { status: already ? "skipped" : "failed", note: message }).catch(() => {});
     return { stop: isAppError(err) && STOP_CODES.has(err.code), attempted: !already };
   }
