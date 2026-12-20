@@ -5,7 +5,12 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { prisma } from "../src/lib/db";
 import { RENDER_DIR } from "../src/lib/paths";
-import { serializeThumbnails, resolveThumbnailChromiumLaunchOptions, type ThumbSpec } from "../src/lib/thumbnails";
+import {
+  serializeThumbnails,
+  parseThumbnails,
+  resolveThumbnailChromiumLaunchOptions,
+  type ThumbSpec,
+} from "../src/lib/thumbnails";
 import { thumbsDir, THUMB_KEYS } from "../src/lib/thumbnails/types";
 import { generatedVideos } from "../src/lib/schedule/board-read";
 import { createBoardPlan } from "../src/lib/schedule/board-store";
@@ -107,7 +112,23 @@ test("strict approved operators (vims2023 & 01day01k) see and schedule ownerless
   assert.equal(strangerVideos.items.length, 0);
 });
 
-test("resolveThumbnailChromiumLaunchOptions returns valid Playwright launch options", () => {
+test("resolveThumbnailChromiumLaunchOptions returns valid Playwright launch options and parseThumbnails remaps Windows .bookreel paths", () => {
   const opts = resolveThumbnailChromiumLaunchOptions();
   assert.ok(typeof opts.timeout === "number" && opts.timeout > 0);
+
+  const migrated = parseThumbnails({
+    thumbnails: JSON.stringify([
+      {
+        key: "9x16-bold",
+        aspect: "9:16",
+        variant: "bold",
+        path: "G:\\YT-Book\\.bookreel\\thumbs\\cmtest123\\9x16-bold.jpg",
+        width: 1080,
+        height: 1920,
+        rev: 1,
+      },
+    ]),
+  });
+  assert.equal(migrated.length, 1);
+  assert.equal(migrated[0].path, path.join(thumbsDir("cmtest123"), "9x16-bold.jpg"));
 });

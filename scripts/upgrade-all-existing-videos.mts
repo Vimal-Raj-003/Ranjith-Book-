@@ -47,6 +47,80 @@ import { enrichBeatVisuals } from "../src/lib/video/word-visuals";
 const exec = promisify(execFile);
 const TARGET_ENGINE = "between-pages-v9-hightech-code";
 
+function remapMigratedWorkPath(rawPath: string | null | undefined): string | null {
+  if (!rawPath) return null;
+  if (fsSync.existsSync(rawPath)) return rawPath;
+  const match = rawPath.match(/[\\/]\.bookreel[\\/]((?:thumbs|thumbnails|uploads|renders|audio|projects|covers)[\\/].+)$/i);
+  if (!match) return rawPath;
+  const segments = match[1].split(/[\\/]+/).filter(Boolean);
+  return path.join(WORK_ROOT, ...segments);
+}
+
+async function healMigratedWindowsPathsInDatabase(): Promise<void> {
+  const [uploads, pages, episodes] = await Promise.all([
+    prisma.upload.findMany({ select: { id: true, sourcePath: true } }),
+    prisma.page.findMany({ select: { id: true, filePath: true, derivedPath: true } }),
+    prisma.episode.findMany({ select: { id: true, videoPath: true, audioPath: true, thumbnails: true } }),
+  ]);
+
+  let healedUploads = 0;
+  for (const u of uploads) {
+    const nextSource = remapMigratedWorkPath(u.sourcePath);
+    if (nextSource && nextSource !== u.sourcePath) {
+      await prisma.upload.update({ where: { id: u.id }, data: { sourcePath: nextSource } });
+      healedUploads++;
+    }
+  }
+
+  let healedPages = 0;
+  for (const p of pages) {
+    const nextFile = remapMigratedWorkPath(p.filePath) ?? p.filePath;
+    const nextDerived = remapMigratedWorkPath(p.derivedPath);
+    if (nextFile !== p.filePath || nextDerived !== p.derivedPath) {
+      await prisma.page.update({
+        where: { id: p.id },
+        data: { filePath: nextFile, derivedPath: nextDerived },
+      });
+      healedPages++;
+    }
+  }
+
+  let healedEpisodes = 0;
+  for (const e of episodes) {
+    const nextVideo = remapMigratedWorkPath(e.videoPath);
+    const nextAudio = remapMigratedWorkPath(e.audioPath);
+    let nextThumbs = e.thumbnails;
+    if (e.thumbnails && e.thumbnails.includes("\\")) {
+      try {
+        const parsed = JSON.parse(e.thumbnails);
+        if (Array.isArray(parsed)) {
+          const fixed = parsed.map((item) =>
+            item && typeof item === "object" && typeof item.path === "string"
+              ? { ...item, path: remapMigratedWorkPath(item.path) ?? item.path }
+              : item,
+          );
+          nextThumbs = JSON.stringify(fixed);
+        }
+      } catch {
+        // leave malformed JSON untouched
+      }
+    }
+    if (nextVideo !== e.videoPath || nextAudio !== e.audioPath || nextThumbs !== e.thumbnails) {
+      await prisma.episode.update({
+        where: { id: e.id },
+        data: { videoPath: nextVideo, audioPath: nextAudio, thumbnails: nextThumbs },
+      });
+      healedEpisodes++;
+    }
+  }
+
+  if (healedUploads > 0 || healedPages > 0 || healedEpisodes > 0) {
+    console.log(
+      `[upgrade-all:paths] Remapped Windows .bookreel paths -> ${WORK_ROOT} (uploads=${healedUploads}, pages=${healedPages}, episodes=${healedEpisodes}).`,
+    );
+  }
+}
+
 async function upgradeFinishedEpisodeInPlace(
   episodeId: string,
   recentModels: string[],
@@ -488,7 +562,14 @@ async function unlockScheduleReadinessForExistingRenders(): Promise<void> {
 }
 
 async function main() {
+  const unlockOnly = process.argv.includes("--unlock-only");
+  await healMigratedWindowsPathsInDatabase();
   await unlockScheduleReadinessForExistingRenders();
+
+  if (unlockOnly) {
+    await prisma.$disconnect();
+    return;
+  }
 
   const candidates = await prisma.episode.findMany({
     where: {

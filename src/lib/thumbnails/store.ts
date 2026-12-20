@@ -1,4 +1,5 @@
 import path from "node:path";
+import { WORK_ROOT } from "../paths";
 import { THUMBS_ROOT, type ThumbSpec } from "./types";
 
 /**
@@ -40,9 +41,21 @@ function isSpec(value: unknown): value is StoredSpec {
  * posters that are sitting on disk, perfectly good. A missing or nonsensical
  * `rev` reads as 0: the URL for that poster is simply the one with no history.
  */
+function normalizeStoredThumbPath(rawPath: string): string {
+  const normalizedBase = path.resolve(WORK_ROOT);
+  const resolvedRaw = path.resolve(rawPath);
+  if (resolvedRaw === normalizedBase || resolvedRaw.startsWith(normalizedBase + path.sep)) {
+    return rawPath;
+  }
+  const match = rawPath.match(/[\\/]\.bookreel[\\/]((?:thumbs|thumbnails|uploads|renders|audio|projects|covers)[\\/].+)$/i);
+  if (!match) return rawPath;
+  const segments = match[1].split(/[\\/]+/).filter(Boolean);
+  return path.join(WORK_ROOT, ...segments);
+}
+
 function withRev(spec: StoredSpec): ThumbSpec {
   const rev = typeof spec.rev === "number" && Number.isFinite(spec.rev) ? spec.rev : 0;
-  return { ...spec, rev };
+  return { ...spec, path: normalizeStoredThumbPath(spec.path), rev };
 }
 
 /**
