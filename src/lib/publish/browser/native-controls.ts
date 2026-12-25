@@ -82,9 +82,10 @@ export const youtubeScheduleControls: YouTubeScheduleControls = {
   async details(like, env, log) {
     const page = like as unknown as Page;
     await closePreviewPlayer(page, log);
-    const options = { language: "English", category: env.BOOKREEL_YOUTUBE_VIDEO_CATEGORY ?? "", location: "Chennai, Tamil Nadu", aiDisclosure: true };
+    const wantedLocation = env.BOOKREEL_YOUTUBE_VIDEO_LOCATION !== undefined ? env.BOOKREEL_YOUTUBE_VIDEO_LOCATION.trim() : "Chennai, Tamil Nadu";
+    const options = { language: "English", category: env.BOOKREEL_YOUTUBE_VIDEO_CATEGORY ?? "", location: wantedLocation, aiDisclosure: true };
     const result = await applyVideoSettings(page, options, log);
-    const missing = [!result.aiUse && "AI disclosure: Yes", !result.language && "Video language: English", !result.location && "Video location: exact Chennai, Tamil Nadu autocomplete selection", options.category && !result.category && "configured category"].filter(Boolean);
+    const missing = [!result.aiUse && "AI disclosure: Yes", !result.language && "Video language: English", options.location && !result.location && `Video location: exact ${options.location} autocomplete selection`, options.category && !result.category && "configured category"].filter(Boolean);
     if (missing.length) throw new Error(`Studio Details settings could not be verified: ${missing.join("; ")}. Review the saved draft; no final publishing button was pressed.`);
   },
   async apply(page, at, log) {
