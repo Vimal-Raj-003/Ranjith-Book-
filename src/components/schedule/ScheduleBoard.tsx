@@ -19,7 +19,7 @@ import { errorPreview } from "@/lib/schedule/board-retry";
 import { scheduleRetryCandidate } from "@/lib/schedule/board-retry";
 import { deriveUploadProgress, type UploadProgressReading } from "@/lib/schedule/upload-progress";
 import { CONFLICT_WORDS, STORAGE_KEY, parseStored } from "@/lib/schedule/video-selection";
-import type { Candidate, JobView, ScheduleView, SlotView } from "@/lib/schedule/board-types";
+import type { Candidate, JobView, PlatformConnectionInfo, ScheduleView, SlotView } from "@/lib/schedule/board-types";
 
 /**
  * The weekly schedule: review it, edit it, arm it, and watch it run.
@@ -563,7 +563,7 @@ function SlotRow({
 
 /* ------------------------------------------------------------- new schedule -- */
 
-export function NewSchedule({ busy, onCreate }: { busy: boolean; onCreate: (body: Record<string, unknown>) => void }) {
+export function NewSchedule({ busy, onCreate, envStatus }: { busy: boolean; onCreate: (body: Record<string, unknown>) => void; envStatus?: PlatformConnectionInfo | null }) {
   const [name, setName] = useState("");
   const [startDate, setStartDate] = useState(() => addDays(todayIn(DEFAULT_TIMEZONE), 1));
   const [days, setDays] = useState(7);
@@ -572,6 +572,8 @@ export function NewSchedule({ busy, onCreate }: { busy: boolean; onCreate: (body
   const [privacy, setPrivacy] = useState("public");
   const [offset, setOffset] = useState(0);
   const [seed, setSeed] = useState("");
+  const [useYouTube, setUseYouTube] = useState(true);
+  const [useInstagram, setUseInstagram] = useState(true);
   const [restored, setRestored] = useState(false);
   useEffect(() => {
     // Session-only configuration; no account credentials or media are stored here.
@@ -586,16 +588,60 @@ export function NewSchedule({ busy, onCreate }: { busy: boolean; onCreate: (body
       if (["public","unlisted","private"].includes(String(saved.privacy))) setPrivacy(String(saved.privacy));
       if (typeof saved.offset === "number") setOffset(saved.offset);
       if (typeof saved.seed === "string") setSeed(saved.seed);
+      if (typeof saved.useYouTube === "boolean") setUseYouTube(saved.useYouTube);
+      if (typeof saved.useInstagram === "boolean") setUseInstagram(saved.useInstagram);
       setRestored(true);
     });
   }, []);
   useEffect(() => {
     if (!restored) return;
-    try { sessionStorage.setItem("bookreel.schedule-form", JSON.stringify({name,startDate,days,windows,endInclusive,privacy,offset,seed})); } catch { /* storage may be unavailable */ }
-  }, [restored,name,startDate,days,windows,endInclusive,privacy,offset,seed]);
+    try { sessionStorage.setItem("bookreel.schedule-form", JSON.stringify({name,startDate,days,windows,endInclusive,privacy,offset,seed,useYouTube,useInstagram})); } catch { /* storage may be unavailable */ }
+  }, [restored,name,startDate,days,windows,endInclusive,privacy,offset,seed,useYouTube,useInstagram]);
+
+  const chosenPlatforms = [...(useYouTube ? ["youtube"] : []), ...(useInstagram ? ["instagram"] : [])];
+  const ytHandle = envStatus?.youtube.handle || "YouTube";
+  const igHandle = envStatus?.instagram.handle || "Reels";
+  const ytConnected = envStatus ? envStatus.youtube.connected : null;
+  const igConnected = envStatus ? envStatus.instagram.connected : null;
+  const igEnabled = envStatus ? envStatus.instagram.enabled : null;
 
   return (
     <div className="space-y-3 rounded-lg border p-3.5" style={{ borderColor: "var(--line)" }}>
+      <div className="space-y-1.5">
+        <span className="eyebrow">Platforms &amp; sign-in status</span>
+        <div className="flex flex-wrap gap-2.5">
+          <label
+            className="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors"
+            style={{
+              borderColor: useYouTube ? "var(--cyan)" : "var(--line)",
+              background: useYouTube ? "color-mix(in srgb, var(--cyan) 10%, transparent)" : "var(--bg-2)",
+            }}
+          >
+            <input type="checkbox" checked={useYouTube} onChange={(e) => setUseYouTube(e.target.checked)} disabled={busy} />
+            <span className="text-[13px] font-semibold" style={{ color: "var(--ink)" }}>YouTube</span>
+            <span className={`${mono} text-[11px]`} style={{ color: ytConnected === false ? "var(--rose)" : "var(--cyan)" }}>
+              ({ytHandle} · {ytConnected === null ? "Checking…" : ytConnected ? (envStatus?.youtube.apiConnected ? "API Connected" : "Connected") : "Not signed in"})
+            </span>
+          </label>
+          <label
+            className="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors"
+            style={{
+              borderColor: useInstagram ? "var(--cyan)" : "var(--line)",
+              background: useInstagram ? "color-mix(in srgb, var(--cyan) 10%, transparent)" : "var(--bg-2)",
+            }}
+          >
+            <input type="checkbox" checked={useInstagram} onChange={(e) => setUseInstagram(e.target.checked)} disabled={busy} />
+            <span className="text-[13px] font-semibold" style={{ color: "var(--ink)" }}>Instagram</span>
+            <span className={`${mono} text-[11px]`} style={{ color: igEnabled === false ? "var(--amber)" : igConnected === false ? "var(--rose)" : "var(--cyan)" }}>
+              ({igHandle} · {igConnected === null ? "Checking…" : igEnabled === false ? "Disabled in .env" : igConnected ? "Connected" : "Not signed in"})
+            </span>
+          </label>
+        </div>
+        {chosenPlatforms.length === 0 && (
+          <p className={`${mono} text-[11px]`} style={{ color: "var(--rose)" }}>Select at least one platform (YouTube, Instagram, or both).</p>
+        )}
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="space-y-1">
           <span className="eyebrow">Name</span>
@@ -650,8 +696,8 @@ export function NewSchedule({ busy, onCreate }: { busy: boolean; onCreate: (body
         </label>
         <button
           type="button"
-          disabled={busy}
-          onClick={() => onCreate({ name, startDate, days, windows, endInclusive, youtubePrivacy: privacy, instagramOffsetMinutes: offset,
+          disabled={busy || chosenPlatforms.length === 0}
+          onClick={() => onCreate({ name, startDate, days, windows, endInclusive, youtubePrivacy: privacy, instagramOffsetMinutes: offset, platforms: chosenPlatforms,
       ...(seed.trim() ? { seed: Number(seed) } : {}) })}
           className={`rounded-lg px-4 py-2 ${mono} text-[12.5px] font-semibold disabled:opacity-40`}
           style={{ background: "var(--amber)", color: "var(--on-accent)" }}
@@ -675,6 +721,7 @@ function Board() {
   const toast = useToast();
   const reminder = useScheduleReminderController();
   const [list, setList] = useState<ListedSchedule[] | null>(null);
+  const [envStatus, setEnvStatus] = useState<PlatformConnectionInfo | null>(null);
   const [loadError, setLoadError] = useState("");
   const selectedRef = useRef<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -704,7 +751,11 @@ function Board() {
 
   const loadList = useCallback(async () => {
     const r = await api("/api/schedule-board");
-    if (r.ok) { setList((r.data.schedules as ListedSchedule[]) ?? []); setLoadError(""); }
+    if (r.ok) {
+      setList((r.data.schedules as ListedSchedule[]) ?? []);
+      if (r.data.status) setEnvStatus(r.data.status as PlatformConnectionInfo);
+      setLoadError("");
+    }
     else setLoadError(String(r.data.error ?? "Schedules could not be loaded."));
   }, []);
 
@@ -722,6 +773,7 @@ function Board() {
       if (cancelled) return;
       const schedules = r.ok ? ((r.data.schedules as ListedSchedule[]) ?? []) : [];
       setList(schedules);
+      if (r.ok && r.data.status) setEnvStatus(r.data.status as PlatformConnectionInfo);
       if(!r.ok)setLoadError(String(r.data.error ?? "Schedules could not be loaded."));
       const hidden=hiddenCompletedSchedules();setHiddenCompleted(hidden);
       const active=schedules.filter(s=>!s.completed || !hidden.includes(s.id));
@@ -990,7 +1042,7 @@ function Board() {
         </div>
         {showNew && (
           <div className="mt-4">
-            <NewSchedule busy={busy} onCreate={create} />
+            <NewSchedule busy={busy} onCreate={create} envStatus={envStatus} />
           </div>
         )}
 
@@ -1311,7 +1363,7 @@ function Board() {
         </fieldset>
       )}
 
-      <section className="slab mt-5 p-4 text-[12px]" aria-label="Publishing readiness"><p>YouTube target: {view?.youtubeChannel ?? "BookReel’s configured channel"}. The account is verified before any file is uploaded.</p><p className="mt-1">{view?.instagramEnabled ? "Instagram execution is enabled by configuration." : "Instagram publishing is disabled until explicitly enabled. Its settings do not block YouTube."}</p><p className="mt-1">{view?.workerEnabled ? "Background queue processing is enabled." : "Background publishing is disabled. Drafts do not upload anything. Activate is an explicit request to start uploads; queued work needs this server running."}</p>{view && <p className="mt-1" style={{color:"var(--amber)"}}>BookReel reviews the video’s audience before upload. Child-directed or uncertain content needs human review; a general-audience result is required before selecting Not made for kids.</p>}</section>
+      <section className="slab mt-5 p-4 text-[12px]" aria-label="Publishing readiness"><p>YouTube target: {view?.youtubeChannel ?? envStatus?.youtube.handle ?? "BookReel’s configured channel"}. The account is verified before any file is uploaded.</p><p className="mt-1">{(view?.instagramEnabled ?? envStatus?.instagram.enabled) ? "Instagram execution is enabled by configuration." : "Instagram publishing is disabled until explicitly enabled. Its settings do not block YouTube."}</p><p className="mt-1">{(view?.workerEnabled ?? envStatus?.workerEnabled) ? "Background queue processing is enabled." : "Background publishing is disabled. Drafts do not upload anything. Activate is an explicit request to start uploads; queued work needs this server running."}</p>{view && <p className="mt-1" style={{color:"var(--amber)"}}>BookReel reviews the video’s audience before upload. Child-directed or uncertain content needs human review; a general-audience result is required before selecting Not made for kids.</p>}</section>
       {/* ---- videos that are already made: pick some and publish them now, apart from the schedule */}
       <GeneratedVideos onToast={toast.show} />
     </div>

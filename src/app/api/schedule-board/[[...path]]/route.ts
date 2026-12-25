@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth/session";
 import { errorBody, errorStatus } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { strictEpisodeWhere } from "@/lib/episodes/visibility";
-import { boardView, generatedVideos, listBoardPlans } from "@/lib/schedule/board-read";
+import { boardEnvironmentStatus, boardView, generatedVideos, listBoardPlans } from "@/lib/schedule/board-read";
 import { boardAction, boardSlotAction, createBoardPlan, editBoardSlot, refuse, updateBoardSettings } from "@/lib/schedule/board-store";
 import { bulkPublish, jobAction, retryBoardPlan } from "@/lib/schedule/board-publish";
 
@@ -17,7 +17,7 @@ async function handle(req:Request,ctx:Context) {
     const user=await requireUser(), parts=(await ctx.params).path??[], [id,action,slotId,slotAction]=parts;
     const url=new URL(req.url);
     if(req.method==="GET"){
-      if(!id)return NextResponse.json({schedules:await listBoardPlans(user.id)});
+      if(!id)return NextResponse.json({schedules:await listBoardPlans(user.id),status:await boardEnvironmentStatus(user.id)});
       if(id==="videos")return NextResponse.json(await generatedVideos(user.id,{ids:url.searchParams.has("ids")?url.searchParams.get("ids")!.split(","):undefined,page:Number(url.searchParams.get("page")||1),pageSize:Number(url.searchParams.get("pageSize")||12),q:url.searchParams.get("q")??undefined}));
       if(id==="history"){
         const epScope = await strictEpisodeWhere(user.id);

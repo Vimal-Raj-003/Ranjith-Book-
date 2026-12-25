@@ -15,7 +15,7 @@ import { checkSlots, DEFAULT_WINDOWS, type SlotTime, type TimeWindow } from "./p
 import { localParts } from "./reference-time";
 import { batchCompletion } from "./board-completion";
 import { deriveUploadProgress } from "./upload-progress";
-import type { Candidate, GeneratedVideo, JobSummary, JobView, Platform, PlatformState, ScheduleView, SlotView, VideoPage } from "./board-types";
+import type { Candidate, GeneratedVideo, JobSummary, JobView, Platform, PlatformConnectionInfo, PlatformState, ScheduleView, SlotView, VideoPage } from "./board-types";
 
 export const platforms: Platform[] = ["youtube", "instagram"];
 export const json = <T>(raw: string | null | undefined, fallback: T): T => { try { return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; } };
@@ -162,7 +162,8 @@ export async function boardView(userId:string,id:string):Promise<ScheduleView> {
     })) as SlotView["jobs"];
     return {id:row.id,day:t.day,position:t.position,localDate:t.localDate,localTime:t.localTime,scheduledAt:row.assignedAt.toISOString(),status:!row.episodeId?"SKIPPED":row.controlState==="cancelled"||s.status==="cancelled"?"CANCELLED":row.controlState==="paused"||s.status==="paused"?"PAUSED":s.status==="draft"?"PLANNED":"ACTIVE",creation:e?{id:e.id,title:e.title||e.book.title,owner:"",repo:e.book.title,format:e.format==="9:16"?"vertical":"landscape",hasPlatformCopy:!!e.igCaption,hasThumbnail:!!e.thumbnails}:null,jobs:slotJobs,issues:[],conflicts};
   });
-  const times=rows.filter(r=>r.episodeId&&r.platform==="youtube"&&r.controlState!=="cancelled").map(r=>toTime(r,s));
+  const anchorPlatform = rows.some(r=>r.platform==="youtube") ? "youtube" : "instagram";
+  const times=rows.filter(r=>r.episodeId&&r.platform===anchorPlatform&&r.controlState!=="cancelled").map(r=>toTime(r,s));
   const issues = s.status==="draft" ? checkSlots(times,{now:new Date(),timezone:s.timezone,windows:s.boardGrid?planWindows(s):[],endInclusive:s.endInclusive,minAheadMinutes:15}) : [];
   if(s.status==="draft"){
     for(const cell of slots){cell.issues=issues.filter(i=>i.key===cell.id);const assigned=rows.find(r=>r.id===cell.id);if(assigned?.episodeId&&!cell.creation)cell.issues.push({key:cell.id,severity:"error",message:"The assigned video is no longer available. Choose another video or an empty slot."});else if(cell.creation)cell.issues.push(...ready.get(cell.creation.id)!.issues.map(i=>({key:cell.id,severity:"error" as const,message:i.message})));}
@@ -172,4 +173,33 @@ export async function boardView(userId:string,id:string):Promise<ScheduleView> {
   const allJobs=slots.flatMap(t=>Object.values(t.jobs)).filter((j):j is JobView=>!!j);
   const present=async(p:string)=> (await fs.readdir(path.join(WORK_ROOT,"browser-profiles",p)).catch(()=>[])).length>0;
   return {id:s.id,name:planName(s),timezone:s.timezone,status:s.status.toUpperCase(),startDate:s.weekStart.toISOString().slice(0,10),days:s.days,windows:planWindows(s),endInclusive:s.endInclusive,seed:s.seed,leadMinutes:20,instagramOffsetMinutes:s.instagramOffsetMinutes,youtubePrivacy:s.youtubePrivacy,youtubeChannel:expectedHandle("youtube",process.env),youtubeNative:s.youtubePrivacy==="public",missGraceMinutes:45,activatedAt:s.activatedAt?.toISOString()??null,slots,issues,candidates,unavailable,releasable:slots.flatMap(t=>t.conflicts).filter(c=>c.releasable).length,profiles:{youtube:await present("youtube"),instagram:await present("instagram")},counts:{completion:batchCompletion(slots),slots:slots.length,withVideo:slots.filter(t=>t.creation).length,jobs:allJobs.length,posted:allJobs.filter(j=>j.status==="POSTED").length,scheduledOnPlatform:allJobs.filter(j=>j.status==="PLATFORM_SCHEDULED").length,failed:allJobs.filter(j=>j.status==="FAILED").length,waiting:allJobs.filter(j=>j.status==="AWAITING_HUMAN").length},madeForKids:s.madeForKids,instagramEnabled:publishingEnabled("instagram"),workerEnabled:process.env.BOOKREEL_SCHEDULE_WORKER_ENABLED==="1",workflowVersion:s.workflowVersion};
+}
+
+export async function boardEnvironmentStatus(userId: string): Promise<PlatformConnectionInfo> {
+  const present = async (p: string) => (await fs.readdir(path.join(WORK_ROOT, "browser-profiles", p)).catch(() => [])).length > 0;
+  const [ytConn, ytProfile, igProfile] = await Promise.all([
+    connectionFor(userId).catch(() => ({ connected: false })),
+    present("youtube"),
+    present("instagram"),
+  ]);
+  const igNativeRaw = (process.env.BOOKREEL_IG_NATIVE_SCHEDULE ?? "").trim().toLowerCase();
+  const nativeScheduleEnabled = igNativeRaw !== "" && igNativeRaw !== "0" && igNativeRaw !== "false";
+  return {
+    youtube: {
+      handle: expectedHandle("youtube", process.env),
+      apiConnected: ytConn.connected,
+      profilePresent: ytProfile,
+      connected: ytConn.connected || ytProfile,
+      enabled: publishingEnabled("youtube"),
+    },
+    instagram: {
+      handle: expectedHandle("instagram", process.env),
+      apiConnected: false,
+      profilePresent: igProfile,
+      connected: igProfile,
+      enabled: publishingEnabled("instagram"),
+      nativeScheduleEnabled,
+    },
+    workerEnabled: process.env.BOOKREEL_SCHEDULE_WORKER_ENABLED === "1",
+  };
 }

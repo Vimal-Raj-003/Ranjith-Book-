@@ -40,22 +40,29 @@ function settings(body:Body) {
 export async function createBoardPlan(userId:string,body:Body) {
   const s=settings(body);
   if(!Array.isArray(body.creationIds)||body.creationIds.some(id=>typeof id!=="string"))refuse("Choose videos from Generated videos (an empty selection creates an empty draft).");
+  let chosenPlatforms = platforms;
+  if(body.platforms!==undefined){
+    if(!Array.isArray(body.platforms))refuse("Choose at least one platform: YouTube, Instagram, or both.");
+    const picked=[...new Set((body.platforms as unknown[]).filter((p): p is "youtube"|"instagram" => p==="youtube"||p==="instagram"))];
+    if(!picked.length)refuse("Choose at least one platform: YouTube, Instagram, or both.");
+    chosenPlatforms=picked;
+  }
   const ids=[...new Set((body.creationIds as string[]).map(id=>id.trim()).filter(Boolean))];
   const selected:string[]=[],warnings=[...s.plan.warnings];
   const [epScope, schedScope] = await Promise.all([strictEpisodeWhere(userId), strictScheduleWhere(userId)]);
   const existingPlans=await prisma.weeklySchedule.findMany({where:{...schedScope,status:{not:"cancelled"}},select:{id:true}});
   for(const id of ids){
     const e=await prisma.episode.findFirst({where:{id,...epScope,status:"DONE"},include:{publishJobs:true}});
-    const busy=e?.publishJobs.find(j=>publishingEnabled(j.platform as "youtube"|"instagram")&&!platformState(j.platform as "youtube"|"instagram",j).canPublish);
-    const reserved=await prisma.scheduleSlot.findFirst({where:{episodeId:id,scheduleId:{in:existingPlans.map(s=>s.id)},platform:{in:platforms.filter(p=>publishingEnabled(p))},controlState:{not:"cancelled"}}});
+    const busy=e?.publishJobs.find(j=>chosenPlatforms.includes(j.platform as "youtube"|"instagram")&&publishingEnabled(j.platform as "youtube"|"instagram")&&!platformState(j.platform as "youtube"|"instagram",j).canPublish);
+    const reserved=await prisma.scheduleSlot.findFirst({where:{episodeId:id,scheduleId:{in:existingPlans.map(s=>s.id)},platform:{in:chosenPlatforms.filter(p=>publishingEnabled(p))},controlState:{not:"cancelled"}}});
     if(!e||busy||reserved){warnings.push(`${e?.title??"A selected video"}: ${reserved?"already in another schedule":busy?"already has a post or needs review":"not a finished video you own"}. Nothing was put in its place.`);continue;}
-    try{await loadPublishRequest(userId,id,"youtube");selected.push(id);}catch(e){warnings.push(e instanceof Error?e.message:"The video is unavailable.");}
+    try{await loadPublishRequest(userId,id,chosenPlatforms[0]);selected.push(id);}catch(e){warnings.push(e instanceof Error?e.message:"The video is unavailable.");}
   }
   if(!ids.length)warnings.push("No videos are selected in Generated Videos, so every slot is empty. Tick videos in order, then draw the week again.");
   if(selected.length>s.plan.times.length)warnings.push(`${selected.length-s.plan.times.length} selected videos did not fit in this draw.`);
   const saved=await prisma.$transaction(async tx=>{
     const schedule=await tx.weeklySchedule.create({data:{userId,uploadId:"",boardGrid:true,name:s.name,weekStart:new Date(`${s.startDate}T00:00:00Z`),days:s.days,timeSlots:JSON.stringify(s.windows.map(w=>w.start)),timezone:DEFAULT_TIMEZONE,windowsJson:JSON.stringify(s.windows),seed:s.seed,endInclusive:s.endInclusive,instagramOffsetMinutes:s.offset,youtubePrivacy:s.privacy,madeForKids:s.madeForKids,status:"draft"}});
-    await tx.scheduleSlot.createMany({data:s.plan.times.flatMap((t,i)=>platforms.map(platform=>({scheduleId:schedule.id,episodeId:selected[i]??"",platform,position:i,assignedAt:new Date(t.scheduledAt.getTime()+(platform==="instagram"?s.offset*60000:0))})))});
+    await tx.scheduleSlot.createMany({data:s.plan.times.flatMap((t,i)=>chosenPlatforms.map(platform=>({scheduleId:schedule.id,episodeId:selected[i]??"",platform,position:i,assignedAt:new Date(t.scheduledAt.getTime()+(platform==="instagram"?s.offset*60000:0))})))});
     return schedule;
   });
   return {id:saved.id,warnings};

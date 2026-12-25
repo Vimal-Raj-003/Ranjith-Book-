@@ -1,6 +1,24 @@
 /** UI contracts adapted from RepoReel. IDs always name BookReel records. */
 import type { Issue, TimeWindow } from "./plan";
 export type Platform = "youtube" | "instagram";
+export interface PlatformConnectionInfo {
+  youtube: {
+    handle: string;
+    apiConnected: boolean;
+    profilePresent: boolean;
+    connected: boolean;
+    enabled: boolean;
+  };
+  instagram: {
+    handle: string;
+    apiConnected: boolean;
+    profilePresent: boolean;
+    connected: boolean;
+    enabled: boolean;
+    nativeScheduleEnabled: boolean;
+  };
+  workerEnabled: boolean;
+}
 export type ConflictKind = string;
 export type PlatformStatus = "none" | "queued" | "publishing" | "published" | "scheduled" | "scheduled-on-platform" | "held" | "needs-you" | "failed" | "cancelled" | "disabled";
 export interface VideoThumbnails { shape: "vertical" | "landscape"; selected: string | null; options: {id: string; name: string; why: string; preview: "vertical" | "landscape"; url: string}[]; message: string | null; }
